@@ -1,4 +1,5 @@
 import { supabase } from "./supabase";
+import { products as demoProducts } from "../data/demoData";
 
 function check(result, label) {
   if (result.error) {
@@ -47,6 +48,50 @@ export async function loadDirectory() {
       assignee: "—",
     })),
   };
+}
+
+export async function loadMISUsers() {
+  if (!supabase) throw new Error("Supabase is not configured for live data.");
+  return check(
+    await supabase
+      .from("profiles")
+      .select("id, full_name, email, role, dealer_id, is_active")
+      .order("full_name"),
+    "Could not load MIS user profiles",
+  ) || [];
+}
+
+export async function inviteMISUser({ fullName, email, role, dealerId }) {
+  if (!supabase) throw new Error("Supabase is not configured for live data.");
+  const result = await supabase.functions.invoke("invite-user", {
+    body: { fullName, email, role, dealerId: dealerId || null },
+  });
+  if (result.error) {
+    let message = result.error.message;
+    try {
+      const response = result.error.context;
+      if (typeof response?.json === "function") {
+        const body = await response.json();
+        message = body.error || message;
+      }
+    } catch {
+      // Keep the SDK error when the function response is not JSON.
+    }
+    throw new Error(message);
+  }
+  return result.data;
+}
+
+export async function addMissingSampleProducts() {
+  if (!supabase) throw new Error("Supabase is not configured for live data.");
+  const rows = demoProducts.map(({ id, reference, name, category, brand, series, configurable, active, description, specs, tone }) => ({
+    id, reference, name, category, brand, series, configurable, active, description, specs, tone,
+  }));
+  const result = await supabase
+    .from("products")
+    .upsert(rows, { onConflict: "id", ignoreDuplicates: true })
+    .select("id");
+  return (check(result, "Could not add sample product families") || []).length;
 }
 
 export async function loadOrders() {

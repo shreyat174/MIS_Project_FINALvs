@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { supabase } from "../lib/supabase";
 import {
   advanceOrderShipment,
@@ -254,6 +254,14 @@ export function AppProvider({ children }) {
       console.error("Live notifications could not be refreshed:", error);
     }
   }
+
+  const refreshDirectory = useCallback(async () => {
+    if (demoMode) return { products: catalogProducts, dealers: dealerRecords };
+    const directory = await loadDirectory();
+    setCatalogProducts(directory.products);
+    setDealerRecords(directory.dealers);
+    return directory;
+  }, [demoMode, catalogProducts, dealerRecords]);
 
   function addToEnquiry(productId, quantity = 1, applicationNote = "") {
     const product = catalogProducts.find((item) => item.id === productId);
@@ -643,8 +651,8 @@ export function AppProvider({ children }) {
     user, authReady, demoMode, products: catalogProducts, dealers: dealerRecords, enquiry, orders: visibleOrders, tickets: visibleTickets, followups, meetings, discussions, notifications, toast,
     login, logout, addToEnquiry, setEnquiry, submitRequest, approveCommercialTerms, convertRequestToOrder,
     addShipment, advanceShipment, createTicket, decideWarranty, createMeeting, sendDiscussionMessage, setFollowups,
-    setNotificationRead, markAllNotificationsRead, resetDemoWorkspace, notify,
-  }), [user, authReady, demoMode, catalogProducts, dealerRecords, enquiry, visibleOrders, visibleTickets, followups, meetings, discussions, notifications, toast]);
+    setNotificationRead, markAllNotificationsRead, resetDemoWorkspace, notify, refreshDirectory,
+  }), [user, authReady, demoMode, catalogProducts, dealerRecords, enquiry, visibleOrders, visibleTickets, followups, meetings, discussions, notifications, toast, refreshDirectory]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
