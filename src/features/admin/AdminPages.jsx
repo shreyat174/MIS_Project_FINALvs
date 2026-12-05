@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button, Card, DataTable, Input, Modal, PageHeader, Select, StatusBadge } from "../../components/ui";
 import { useApp } from "../../app/store";
-import { addMissingSampleProducts, inviteMISUser, loadMISUsers } from "../../lib/misRepository";
+import { addMissingSampleProducts, loadMISUsers, provisionMISUser } from "../../lib/misRepository";
 
 const users = [
   { id: 1, name: "Anika Verma", email: "admin@mis.demo", role: "Admin", status: "Active", assignment: "All operational records" },
@@ -17,7 +17,7 @@ export function UsersPage() {
   const [loading, setLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
-  const [form, setForm] = useState({ fullName: "", email: "", role: "client", dealerId: "" });
+  const [form, setForm] = useState({ fullName: "", email: "", role: "client", dealerId: "", mode: "direct", password: "" });
 
   useEffect(() => {
     if (demoMode) return undefined;
@@ -41,13 +41,17 @@ export function UsersPage() {
       setError("Choose the dealer account for this client login.");
       return;
     }
+    if (form.mode === "direct" && form.password.length < 12) {
+      setError("Use a temporary password with at least 12 characters.");
+      return;
+    }
     setSending(true);
     try {
-      const created = await inviteMISUser({ ...form, fullName: form.fullName.trim(), email: form.email.trim() });
+      const created = await provisionMISUser({ ...form, fullName: form.fullName.trim(), email: form.email.trim() });
       setRows((current) => [...current, created].sort((first, second) => first.full_name.localeCompare(second.full_name)));
       setOpen(false);
-      setForm({ fullName: "", email: "", role: "client", dealerId: "" });
-      notify("Invitation sent and MIS profile created.");
+      setForm({ fullName: "", email: "", role: "client", dealerId: "", mode: "direct", password: "" });
+      notify(created.mode === "direct" ? "Account created without email. Share the password privately." : "Invitation sent and MIS profile created.");
     } catch (exception) {
       setError(exception.message);
     } finally {
@@ -67,7 +71,7 @@ export function UsersPage() {
     { key: "dealer_id", label: "Dealer", render: (profile) => profile.role === "client" ? dealers.find((dealer) => dealer.id === profile.dealer_id)?.name || "Dealer unavailable" : profile.role === "admin" ? "All records" : "Internal operations" },
   ];
 
-  return <div className="page"><PageHeader eyebrow="Admin" title="User Management" description="Live accounts and MIS roles from Supabase." actions={<Button onClick={() => { setError(""); setOpen(true); }}>Invite user</Button>} />{error && !open && <div className="form-alert" role="alert">{error}</div>}{loading ? <Card title="Loading user profiles"><p>Reading active MIS accounts…</p></Card> : <DataTable rows={rows} columns={liveColumns} empty="No MIS profiles are available." />}{open && <Modal title="Invite user" description="Supabase will email an invitation and create the matching MIS profile." onClose={() => { if (!sending) { setOpen(false); setError(""); } }} footer={<><Button variant="ghost" disabled={sending} onClick={() => { setOpen(false); setError(""); }}>Cancel</Button><Button type="submit" form="invite-user-form" disabled={sending}>{sending ? "Sending invitation…" : "Send invitation"}</Button></>}><form id="invite-user-form" onSubmit={sendInvite}><Input id="invite-name" label="Full name" autoComplete="name" value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })} required /><Input id="invite-email" label="Email address" type="email" autoComplete="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required /><Select id="invite-role" label="Role" value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value, dealerId: "" })}><option value="client">Dealer client</option><option value="employee">Employee</option></Select>{form.role === "client" && <Select id="invite-dealer" label="Dealer account" value={form.dealerId} onChange={(event) => setForm({ ...form, dealerId: event.target.value })}><option value="">Choose a dealer</option>{dealers.map((dealer) => <option key={dealer.id} value={dealer.id}>{dealer.name}</option>)}</Select>}{error && <div className="form-alert" role="alert">{error}</div>}</form></Modal>}</div>;
+  return <div className="page"><PageHeader eyebrow="Admin" title="User Management" description="Live accounts and MIS roles from Supabase." actions={<Button onClick={() => { setError(""); setOpen(true); }}>Add user</Button>} />{error && !open && <div className="form-alert" role="alert">{error}</div>}{loading ? <Card title="Loading user profiles"><p>Reading active MIS accounts…</p></Card> : <DataTable rows={rows} columns={liveColumns} empty="No MIS profiles are available." />}{open && <Modal title="Add MIS user" description="Create a Supabase sign-in account and its linked MIS profile." onClose={() => { if (!sending) { setOpen(false); setError(""); } }} footer={<><Button variant="ghost" disabled={sending} onClick={() => { setOpen(false); setError(""); }}>Cancel</Button><Button type="submit" form="invite-user-form" disabled={sending}>{sending ? form.mode === "direct" ? "Creating account…" : "Sending invitation…" : form.mode === "direct" ? "Create account" : "Send email invitation"}</Button></>}><form id="invite-user-form" onSubmit={sendInvite}><Select id="account-mode" label="Account setup" value={form.mode} onChange={(event) => setForm({ ...form, mode: event.target.value, password: "" })}><option value="direct">Create now without email</option><option value="invite">Send invitation email</option></Select><Input id="invite-name" label="Full name" autoComplete="name" value={form.fullName} onChange={(event) => setForm({ ...form, fullName: event.target.value })} required /><Input id="invite-email" label="Email address (sign-in name)" type="email" autoComplete="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} required /><Select id="invite-role" label="Role" value={form.role} onChange={(event) => setForm({ ...form, role: event.target.value, dealerId: "" })}><option value="client">Dealer client</option><option value="employee">Employee</option></Select>{form.role === "client" && <Select id="invite-dealer" label="Dealer account" value={form.dealerId} onChange={(event) => setForm({ ...form, dealerId: event.target.value })}><option value="">Choose a dealer</option>{dealers.map((dealer) => <option key={dealer.id} value={dealer.id}>{dealer.name}</option>)}</Select>}{form.mode === "direct" ? <><Input id="invite-password" label="Initial password" type="password" autoComplete="new-password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} minLength={12} required help="At least 12 characters. No email is sent; share this password privately. The email address will be marked confirmed." /><div className="info-callout"><p>No email is sent. The account is ready to sign in after creation. Share the password through a private channel.</p></div></> : <div className="info-callout"><p>Supabase sends the invitation email. The user sets their own password from that message.</p></div>}{error && <div className="form-alert" role="alert">{error}</div>}</form></Modal>}</div>;
 }
 
 export function SettingsPage() {

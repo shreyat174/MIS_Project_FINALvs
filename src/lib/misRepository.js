@@ -61,10 +61,10 @@ export async function loadMISUsers() {
   ) || [];
 }
 
-export async function inviteMISUser({ fullName, email, role, dealerId }) {
+export async function provisionMISUser({ fullName, email, role, dealerId, mode, password }) {
   if (!supabase) throw new Error("Supabase is not configured for live data.");
   const result = await supabase.functions.invoke("invite-user", {
-    body: { fullName, email, role, dealerId: dealerId || null },
+    body: { fullName, email, role, dealerId: dealerId || null, mode, password },
   });
   if (result.error) {
     let message = result.error.message;

@@ -61,6 +61,8 @@ Deno.serve(async (request) => {
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   const role = body.role;
   const dealerId = typeof body.dealerId === "string" ? body.dealerId : null;
+  const mode = body.mode === "direct" ? "direct" : "invite";
+  const password = typeof body.password === "string" ? body.password : "";
   if (!fullName || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     return jsonResponse(400, { error: "Enter a name and valid email address." });
   }
@@ -82,16 +84,32 @@ Deno.serve(async (request) => {
     if (dealerError || !dealer) return jsonResponse(400, { error: "Choose an existing dealer account." });
   }
 
-  const { data: invitation, error: invitationError } = await admin.auth.admin.inviteUserByEmail(email, {
-    data: { full_name: fullName },
-  });
-  if (invitationError || !invitation.user) {
-    return jsonResponse(400, { error: invitationError?.message || "The invitation could not be created." });
+  let authUser;
+  if (mode === "direct") {
+    if (password.length < 12) return jsonResponse(400, { error: "Use a password with at least 12 characters." });
+    const { data: created, error: createError } = await admin.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: { full_name: fullName },
+    });
+    if (createError || !created.user) {
+      return jsonResponse(400, { error: createError?.message || "The account could not be created." });
+    }
+    authUser = created.user;
+  } else {
+    const { data: invitation, error: invitationError } = await admin.auth.admin.inviteUserByEmail(email, {
+      data: { full_name: fullName },
+    });
+    if (invitationError || !invitation.user) {
+      return jsonResponse(400, { error: invitationError?.message || "The invitation could not be created." });
+    }
+    authUser = invitation.user;
   }
 
   const profile = {
-    id: invitation.user.id,
-    email: invitation.user.email || email,
+    id: authUser.id,
+    email: authUser.email || email,
     full_name: fullName,
     role,
     dealer_id: role === "client" ? dealerId : null,
@@ -99,9 +117,9 @@ Deno.serve(async (request) => {
   };
   const { error: insertError } = await admin.from("profiles").insert(profile);
   if (insertError) {
-    await admin.auth.admin.deleteUser(invitation.user.id);
-    return jsonResponse(500, { error: "The invitation was created but its MIS profile could not be saved. The pending account was removed; try again or contact an administrator." });
+    await admin.auth.admin.deleteUser(authUser.id);
+    return jsonResponse(500, { error: "The Auth account was created but its MIS profile could not be saved. The account was removed; try again or contact an administrator." });
   }
 
-  return jsonResponse(201, { ...profile });
+  return jsonResponse(201, { ...profile, mode });
 });
