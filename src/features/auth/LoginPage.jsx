@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Eye, EyeOff, LockKeyhole } from "lucide-react";
-import { Navigate, useNavigate } from "react-router";
+import { Link, Navigate, useNavigate } from "react-router";
 import { Button, Input } from "../../components/ui";
 import { useApp } from "../../app/store";
 
@@ -45,6 +45,7 @@ export default function LoginPage() {
             <Input id="password" label="Password" type={show ? "text" : "password"} autoComplete="current-password" value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} required />
             <button type="button" className="password-toggle" onClick={() => setShow(!show)} aria-label={show ? "Hide password" : "Show password"}>{show ? <EyeOff size={18} /> : <Eye size={18} />}</button>
           </div>
+          {!demoMode && <div className="login-form-actions"><Link to="/reset-password?mode=request">Forgot password?</Link></div>}
           {error && <div className="form-alert" role="alert">{error}</div>}
           <Button type="submit" disabled={loading}>{loading ? "Signing in…" : "Sign in securely"}</Button>
         </form>

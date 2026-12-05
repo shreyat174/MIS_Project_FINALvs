@@ -100,6 +100,7 @@ export function Toast({ message }) {
   return <div className="toast" role="status"><Check size={18} />{message}</div>;
 }
 
-export function PrototypeBanner() {
-  return <div className="prototype-banner"><strong>Prototype environment</strong><span>Synthetic demo data · No live accounting, courier, or payment integrations</span></div>;
+export function PrototypeBanner({ demoMode }) {
+  const dataSource = demoMode ? "Synthetic demo data" : "Supabase-backed records";
+  return <div className="prototype-banner"><strong>Prototype environment</strong><span>{dataSource} · No connected accounting, courier, or payment integrations</span></div>;
 }

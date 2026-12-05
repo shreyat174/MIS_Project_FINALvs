@@ -27,6 +27,34 @@ function displayProduct(product, fallbackId) {
   return product || { id: fallbackId, name: "Product unavailable", reference: "—", series: "—" };
 }
 
+export async function requestPasswordReset(email, redirectTo) {
+  if (!supabase) throw new Error("Password reset is unavailable while demo mode is enabled.");
+  const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo });
+  if (error) throw error;
+}
+
+export async function updateMISPassword(password) {
+  if (!supabase) throw new Error("Password reset is unavailable while demo mode is enabled.");
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) throw error;
+}
+
+export async function insertMISDealer(values) {
+  if (!supabase) throw new Error("Dealer records can only be created in live mode.");
+  const result = await supabase.from("dealers").insert({
+    id: crypto.randomUUID(),
+    code: values.code.trim(),
+    name: values.name.trim(),
+    contact: values.contact.trim() || null,
+    email: values.email.trim() || null,
+    phone: values.phone.trim() || null,
+    city: values.city.trim() || null,
+    status: values.status,
+  }).select("*").single();
+  const dealer = check(result, "Could not create dealer record");
+  return { ...dealer, assignee: "—" };
+}
+
 export async function loadDirectory() {
   if (!supabase) throw new Error("Supabase is not configured for live data.");
   const [productResult, dealerResult] = await Promise.all([

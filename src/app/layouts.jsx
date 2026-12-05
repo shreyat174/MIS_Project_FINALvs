@@ -25,7 +25,7 @@ function Brand() {
 }
 
 function Shell({ mode }) {
-  const { user, logout, enquiry, notifications, toast } = useApp();
+  const { user, logout, enquiry, notifications, toast, demoMode } = useApp();
   const [drawer, setDrawer] = useState(false);
   const location = useLocation();
   const links = mode === "client" ? clientLinks : [...internalLinks, ...(user.role === "admin" ? adminLinks : [])];
@@ -37,11 +37,11 @@ function Shell({ mode }) {
     <aside className={`sidebar ${drawer ? "sidebar--open" : ""}`} aria-label="Primary navigation">
       <div className="sidebar__head"><Brand /><IconButton label="Close navigation" onClick={() => setDrawer(false)}><X size={20} /></IconButton></div>
       <nav>{links.map(([label, path, Icon]) => <NavLink key={path} to={path} onClick={() => setDrawer(false)} className={({ isActive }) => isActive ? "active" : ""}><Icon size={19} /><span>{label}</span>{label === "Enquiry" && enquiry.length > 0 && <em>{enquiry.reduce((sum, item) => sum + item.quantity, 0)}</em>}</NavLink>)}</nav>
-      <div className="sidebar__foot"><span className="demo-pill">Demo data</span><p>{mode === "client" ? "Dealer workspace" : user.role === "admin" ? "Admin workspace" : "Employee workspace"}</p></div>
+      <div className="sidebar__foot"><span className="demo-pill">{demoMode ? "Demo data" : "Supabase-backed data"}</span><p>{mode === "client" ? "Dealer workspace" : user.role === "admin" ? "Admin workspace" : "Employee workspace"}</p></div>
     </aside>
     {drawer && <button className="drawer-overlay" aria-label="Close navigation" onClick={() => setDrawer(false)} />}
     <div className="workspace">
-      <PrototypeBanner />
+      <PrototypeBanner demoMode={demoMode} />
       <header className="topbar">
         <div className="topbar__left"><IconButton label="Open navigation" onClick={() => setDrawer(true)}><Menu size={21} /></IconButton><div className="mobile-brand"><Brand /></div><span className="breadcrumb">{location.pathname.split("/").filter(Boolean).slice(-1)[0]?.replaceAll("-", " ")}</span></div>
         <div className="topbar__actions">

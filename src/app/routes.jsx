@@ -1,5 +1,6 @@
 import { createBrowserRouter, Navigate } from "react-router";
 import LoginPage from "../features/auth/LoginPage";
+import PasswordRecoveryPage from "../features/auth/PasswordRecoveryPage";
 import {
   BrochurePage, EnquiryPage, Catalogue, ClientHome, ClientOrderDetail, ClientOrders, NotificationsPage,
   ProductDetail, WarrantyDetail, WarrantyPage,
@@ -18,6 +19,7 @@ function NotFound() {
 export const router = createBrowserRouter([
   { path: "/", Component: RootRedirect },
   { path: "/login", Component: LoginPage },
+  { path: "/reset-password", Component: PasswordRecoveryPage },
   {
     element: <Protected roles={["client"]} />,
     children: [{

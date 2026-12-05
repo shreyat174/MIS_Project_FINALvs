@@ -53,10 +53,28 @@ export function Dashboard() {
 }
 
 export function DealersPage() {
-  const { orders, tickets, dealers } = useApp();
+  const { orders, tickets, dealers, user, addDealer } = useApp();
   const [search, setSearch] = useState("");
+  const [open, setOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [form, setForm] = useState({ code: `DLR-${Date.now().toString().slice(-6)}`, name: "", contact: "", email: "", phone: "", city: "", status: "Active" });
   const rows = dealers.filter((dealer) => `${dealer.name} ${dealer.code} ${dealer.contact}`.toLowerCase().includes(search.toLowerCase()));
-  return <div className="page"><PageHeader title="Dealers" /><div className="filter-bar"><SearchInput value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search business, code, or contact" /><Select id="dealer-status" label="Status"><option>All statuses</option><option>Active</option><option>Review</option></Select></div><DataTable rows={rows} columns={[{ key: "name", label: "Dealer", render: (dealer) => <div><Link className="primary-link" to={`/internal/dealers/${dealer.id}`}>{dealer.name}</Link><small>{dealer.code} · {dealer.city}</small></div> }, { key: "contact", label: "Primary contact" }, { key: "assignee", label: "Assigned employee" }, { key: "orders", label: "Open orders", render: (dealer) => orders.filter((order) => order.dealerId === dealer.id && order.status !== "Delivered").length }, { key: "tickets", label: "Open tickets", render: (dealer) => tickets.filter((ticket) => ticket.dealerId === dealer.id && ticket.status !== "Closed").length }, { key: "status", label: "Status", render: (dealer) => <StatusBadge>{dealer.status}</StatusBadge> }, { key: "actions", label: "", render: (dealer) => <DetailLink to={`/internal/dealers/${dealer.id}`} /> }]} /></div>;
+  async function saveDealer(event) {
+    event.preventDefault();
+    setError("");
+    setSaving(true);
+    try {
+      await addDealer(form);
+      setOpen(false);
+      setForm({ code: `DLR-${Date.now().toString().slice(-6)}`, name: "", contact: "", email: "", phone: "", city: "", status: "Active" });
+    } catch (exception) {
+      setError(exception.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return <div className="page"><PageHeader title="Dealers" actions={user?.role === "admin" && <Button onClick={() => { setError(""); setOpen(true); }}>Add dealer</Button>} /><div className="filter-bar"><SearchInput value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search business, code, or contact" /><Select id="dealer-status" label="Status"><option>All statuses</option><option>Active</option><option>Review</option></Select></div><DataTable rows={rows} columns={[{ key: "name", label: "Dealer", render: (dealer) => <div><Link className="primary-link" to={`/internal/dealers/${dealer.id}`}>{dealer.name}</Link><small>{dealer.code} · {dealer.city}</small></div> }, { key: "contact", label: "Primary contact" }, { key: "assignee", label: "Assigned employee" }, { key: "orders", label: "Open orders", render: (dealer) => orders.filter((order) => order.dealerId === dealer.id && order.status !== "Delivered").length }, { key: "tickets", label: "Open tickets", render: (dealer) => tickets.filter((ticket) => ticket.dealerId === dealer.id && ticket.status !== "Closed").length }, { key: "status", label: "Status", render: (dealer) => <StatusBadge>{dealer.status}</StatusBadge> }, { key: "actions", label: "", render: (dealer) => <DetailLink to={`/internal/dealers/${dealer.id}`} /> }]} />{open && <Modal title="Add dealer record" description="Create the dealer company record first. You can link a sign-in account to it afterward in User Management." onClose={() => { if (!saving) { setOpen(false); setError(""); } }} footer={<><Button variant="ghost" disabled={saving} onClick={() => { setOpen(false); setError(""); }}>Cancel</Button><Button type="submit" form="add-dealer-form" disabled={saving}>{saving ? "Saving dealer…" : "Save dealer"}</Button></>}><form id="add-dealer-form" onSubmit={saveDealer}><Input id="dealer-code" label="Dealer code" value={form.code} onChange={(event) => setForm({ ...form, code: event.target.value })} required /><Input id="dealer-name" label="Business name" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required /><Input id="dealer-contact" label="Primary contact" value={form.contact} onChange={(event) => setForm({ ...form, contact: event.target.value })} /><Input id="dealer-email" label="Contact email" type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /><Input id="dealer-phone" label="Phone" type="tel" value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} /><Input id="dealer-city" label="City" value={form.city} onChange={(event) => setForm({ ...form, city: event.target.value })} /><Select id="dealer-new-status" label="Status" value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })}><option>Active</option><option>Review</option></Select>{error && <div className="form-alert" role="alert">{error}</div>}</form></Modal>}</div>;
 }
 
 export function DealerProfile() {

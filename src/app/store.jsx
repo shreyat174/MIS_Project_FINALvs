@@ -5,6 +5,7 @@ import {
   approveOrderRequest,
   convertOrderRequest,
   createOrderShipment,
+  insertMISDealer,
   loadDirectory,
   loadNotifications,
   loadOrders,
@@ -262,6 +263,14 @@ export function AppProvider({ children }) {
     setDealerRecords(directory.dealers);
     return directory;
   }, [demoMode, catalogProducts, dealerRecords]);
+
+  async function addDealer(values) {
+    if (user?.role !== "admin") throw new Error("Only an administrator can create a dealer record.");
+    const dealer = await insertMISDealer(values);
+    setDealerRecords((current) => [...current, dealer]);
+    notify(`${dealer.name} added to the dealer directory.`);
+    return dealer;
+  }
 
   function addToEnquiry(productId, quantity = 1, applicationNote = "") {
     const product = catalogProducts.find((item) => item.id === productId);
@@ -651,7 +660,7 @@ export function AppProvider({ children }) {
     user, authReady, demoMode, products: catalogProducts, dealers: dealerRecords, enquiry, orders: visibleOrders, tickets: visibleTickets, followups, meetings, discussions, notifications, toast,
     login, logout, addToEnquiry, setEnquiry, submitRequest, approveCommercialTerms, convertRequestToOrder,
     addShipment, advanceShipment, createTicket, decideWarranty, createMeeting, sendDiscussionMessage, setFollowups,
-    setNotificationRead, markAllNotificationsRead, resetDemoWorkspace, notify, refreshDirectory,
+    setNotificationRead, markAllNotificationsRead, resetDemoWorkspace, notify, refreshDirectory, addDealer,
   }), [user, authReady, demoMode, catalogProducts, dealerRecords, enquiry, visibleOrders, visibleTickets, followups, meetings, discussions, notifications, toast, refreshDirectory]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;

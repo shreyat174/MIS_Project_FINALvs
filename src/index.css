@@ -587,6 +587,12 @@ main#main-content:has(> .client-home) {
 .login-form-wrap > p { margin-bottom: var(--space-6); color: var(--color-text-secondary); }
 .login-form-wrap form { display: flex; flex-direction: column; gap: var(--space-4); }
 .login-form-wrap form > .button { width: 100%; }
+.login-form-actions { display: flex; justify-content: flex-end; margin-top: calc(-1 * var(--space-2)); font-size: 13px; }
+.login-form-actions a, .recovery-footer a { color: var(--color-primary); font-weight: 600; text-decoration: none; }
+.login-form-actions a:hover, .recovery-footer a:hover { text-decoration: underline; }
+.form-success { padding: var(--space-3); border: 1px solid #a9d9bc; border-radius: var(--radius-md); background: #effaf3; color: #17643b; font-size: 13px; line-height: 1.5; }
+.recovery-action { width: 100%; margin-top: var(--space-4); }
+.recovery-footer { display: flex; align-items: center; justify-content: center; gap: var(--space-2); margin-top: var(--space-5); color: var(--color-text-secondary); font-size: 13px; }
 .password-wrap { position: relative; }
 .password-toggle { position: absolute; right: 6px; bottom: 3px; width: 36px; height: 36px; display: grid; place-items: center; border: 0; background: transparent; color: var(--color-text-secondary); }
 .password-wrap input { padding-right: 44px; }

@@ -40,12 +40,21 @@ Deno.serve(async (request) => {
   const admin = createClient(supabaseUrl, serviceRoleKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
-  const { data: callerProfile, error: profileError } = await admin
+  // Read the caller's own profile through their authenticated session. This
+  // avoids making the service-role client responsible for this authorization
+  // check; the RLS self-read policy permits the signed-in user to read it.
+  const { data: callerProfile, error: profileError } = await callerClient
     .from("profiles")
     .select("role, is_active")
     .eq("id", callerResult.user.id)
     .maybeSingle();
-  if (profileError) return jsonResponse(500, { error: "Could not verify the administrator profile." });
+  if (profileError) {
+    console.error("invite-user profile verification failed", {
+      code: profileError.code,
+      message: profileError.message,
+    });
+    return jsonResponse(500, { error: "Could not verify the administrator profile." });
+  }
   if (callerProfile?.role !== "admin" || callerProfile.is_active !== true) {
     return jsonResponse(403, { error: "Only an active administrator can invite MIS users." });
   }
@@ -76,12 +85,38 @@ Deno.serve(async (request) => {
     return jsonResponse(400, { error: "Employee profiles cannot be linked to a single dealer." });
   }
   if (role === "client") {
-    const { data: dealer, error: dealerError } = await admin
+    const { data: dealer, error: dealerError } = await callerClient
       .from("dealers")
       .select("id")
       .eq("id", dealerId)
       .maybeSingle();
-    if (dealerError || !dealer) return jsonResponse(400, { error: "Choose an existing dealer account." });
+    if (dealerError) {
+      console.error("invite-user dealer lookup failed", {
+        code: dealerError.code,
+        message: dealerError.message,
+      });
+      return jsonResponse(500, { error: "Could not verify the selected dealer. Refresh the page and try again." });
+    }
+    if (!dealer) return jsonResponse(400, { error: "That dealer record is no longer available. Refresh the page and choose a dealer again." });
+
+    // The database permits one client login per dealer. Check before creating
+    // an Auth user so a duplicate assignment does not need to be rolled back.
+    const { data: existingDealerLogin, error: existingLoginError } = await callerClient
+      .from("profiles")
+      .select("id")
+      .eq("dealer_id", dealerId)
+      .eq("role", "client")
+      .maybeSingle();
+    if (existingLoginError) {
+      console.error("invite-user existing dealer login check failed", {
+        code: existingLoginError.code,
+        message: existingLoginError.message,
+      });
+      return jsonResponse(500, { error: "Could not check for an existing login for this dealer. Refresh the page and try again." });
+    }
+    if (existingDealerLogin) {
+      return jsonResponse(409, { error: "This dealer already has a client login. Each dealer can currently have one client account." });
+    }
   }
 
   let authUser;
@@ -115,10 +150,25 @@ Deno.serve(async (request) => {
     dealer_id: role === "client" ? dealerId : null,
     is_active: true,
   };
-  const { error: insertError } = await admin.from("profiles").insert(profile);
+  // The Auth trigger creates a default profile; upsert its MIS role and dealer
+  // link by the same Auth user ID.
+  const { error: insertError } = await admin
+    .from("profiles")
+    .upsert(profile, { onConflict: "id" });
   if (insertError) {
-    await admin.auth.admin.deleteUser(authUser.id);
-    return jsonResponse(500, { error: "The Auth account was created but its MIS profile could not be saved. The account was removed; try again or contact an administrator." });
+    console.error("invite-user MIS profile save failed", {
+      code: insertError.code,
+      message: insertError.message,
+    });
+    const { error: cleanupError } = await admin.auth.admin.deleteUser(authUser.id);
+    if (cleanupError) {
+      console.error("invite-user Auth rollback failed", {
+        code: cleanupError.code,
+        message: cleanupError.message,
+      });
+      return jsonResponse(500, { error: "MIS profile save failed and the temporary Auth account could not be removed. Check Authentication → Users before retrying." });
+    }
+    return jsonResponse(500, { error: `MIS profile save failed; the temporary Auth account was removed. ${insertError.message}` });
   }
 
   return jsonResponse(201, { ...profile, mode });
