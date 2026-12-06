@@ -68,17 +68,10 @@ export const initialFollowups = [
   { id: "f4", title: "Resolve account documentation", dealerId: "d4", owner: "Neil D'Souza", dueDate: "2025-05-16", status: "Open" },
 ];
 
-export const discussions = [
-  { id: "disc1", scope: "Dealer", dealerId: "d1", title: "Apex Process Systems", messages: [{ id: "msg1", author: "Maya Rao", time: "Today, 10:24", text: "Meeting recap: the MCC application checklist is due Wednesday. Technical scope must be confirmed before terms approval." }, { id: "msg2", author: "Rohan Iyer", time: "Today, 10:41", text: "I’ll review whether the drive requirement aligns with the submitted process details." }] },
-  { id: "disc2", scope: "Order", dealerId: "d1", orderId: "o1", title: "ORD-2025-0184", messages: [{ id: "msg3", author: "Maya Rao", time: "Yesterday, 16:08", text: "Second shipment left the hub. Dealer has been informed of the revised estimate." }] },
-  { id: "disc3", scope: "Dealer", dealerId: "d2", title: "Vector Industrial Controls", messages: [{ id: "msg4", author: "Kabir Shah", time: "Mon, 09:12", text: "PLC and HMI application architecture is still needed before technical review can proceed." }] },
-];
-
 export const notifications = [
   { id: "n1", audience: "client", dealerId: "d1", title: "Shipment SHP-250518-B is in transit", type: "Shipment", time: "12 minutes ago", read: false, path: "/client/orders/o1" },
   { id: "n2", audience: "client", dealerId: "d1", title: "Warranty ticket WAR-2025-0042 updated", type: "Warranty", time: "Yesterday", read: false, path: "/client/warranty/w1" },
   { id: "n3", audience: "client", dealerId: "d1", title: "Request REQ-2025-0176 moved to commercial discussion", type: "Request", time: "May 19", read: true, path: "/client/orders/o2" },
   { id: "n4", audience: "internal", title: "Warranty review required", type: "Warranty", time: "15 May", read: false, path: "/internal/warranty/w1" },
   { id: "n5", audience: "internal", title: "Follow-up is overdue for Coastal Electrotech", type: "Follow-up", time: "16 May", read: false, path: "/internal/followups" },
-  { id: "n6", audience: "internal", title: "Order discussion updated for ORD-2025-0184", type: "Discussion", time: "Yesterday", read: false, path: "/internal/teams/disc2" },
 ];

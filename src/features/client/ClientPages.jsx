@@ -175,24 +175,28 @@ export function WarrantyPage() {
   const [open, setOpen] = useState(false);
   const [values, setValues] = useState({ productId: "", orderId: "", category: "", description: "" });
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   const dealerTickets = tickets.filter((ticket) => ticket.dealerId === user.dealerId);
   const confirmedOrders = orders.filter((order) => order.recordType === "Confirmed order");
   const eligibleProducts = values.orderId
     ? products.filter((product) => confirmedOrders.find((order) => order.id === values.orderId)?.items.some((item) => item.productId === product.id))
     : products;
-  function submit(event) {
+  async function submit(event) {
     event.preventDefault();
     setError("");
+    setSubmitting(true);
     try {
-      createTicket(values);
+      await createTicket(values);
       setOpen(false);
       setValues({ productId: "", orderId: "", category: "", description: "" });
     } catch (exception) {
       setError(exception.message);
+    } finally {
+      setSubmitting(false);
     }
   }
   return <div className="page warranty-page"><PageHeader title="Warranty Cases" actions={<Button onClick={() => setOpen(true)}>Raise warranty ticket</Button>} /><div className="ticket-list">{dealerTickets.map((ticket) => { const product = products.find((item) => item.id === ticket.productId); return <article className="ticket-card" key={ticket.id}><div><div className="ticket-card__meta"><strong className="ticket-id">{ticket.code}</strong><span>{date(ticket.date)}</span></div><h2>{product?.name}</h2><p>{ticket.description}</p></div><div><StatusBadge>{ticket.status}</StatusBadge><span>Eligibility</span><strong>{ticket.eligibility}</strong><DetailLink to={`/client/warranty/${ticket.id}`} /></div></article>; })}</div>
-    {open && <Modal title="Raise warranty ticket" description="Provide product and issue details for eligibility review." onClose={() => setOpen(false)} footer={<><Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button><Button form="ticket-form" type="submit">Submit ticket</Button></>}><form id="ticket-form" onSubmit={submit}><Select id="related-order" label="Related confirmed order (optional)" value={values.orderId} onChange={(event) => setValues({ ...values, orderId: event.target.value, productId: "" })}><option value="">Not linked to an order</option>{confirmedOrders.map((order) => <option key={order.id} value={order.id}>{order.code}</option>)}</Select><Select id="ticket-product" label="Product *" value={values.productId} onChange={(event) => setValues({ ...values, productId: event.target.value })}><option value="">Select product</option>{eligibleProducts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select><Select id="issue-category" label="Issue category *" value={values.category} onChange={(event) => setValues({ ...values, category: event.target.value })}><option value="">Select category</option><option>Product operation</option><option>Component condition</option><option>Application review</option><option>Documentation</option></Select><Textarea id="issue-description" label="Describe the issue *" rows="5" value={values.description} onChange={(event) => setValues({ ...values, description: event.target.value })} />{error && <div className="form-alert" role="alert">{error}</div>}</form></Modal>}
+    {open && <Modal title="Raise warranty ticket" description="Provide product and issue details for eligibility review." onClose={() => { if (!submitting) setOpen(false); }} footer={<><Button variant="ghost" disabled={submitting} onClick={() => setOpen(false)}>Cancel</Button><Button form="ticket-form" type="submit" disabled={submitting}>{submitting ? "Submitting…" : "Submit ticket"}</Button></>}><form id="ticket-form" onSubmit={submit}><Select id="related-order" label="Related confirmed order (optional)" value={values.orderId} onChange={(event) => setValues({ ...values, orderId: event.target.value, productId: "" })}><option value="">Not linked to an order</option>{confirmedOrders.map((order) => <option key={order.id} value={order.id}>{order.code}</option>)}</Select><Select id="ticket-product" label="Product *" value={values.productId} onChange={(event) => setValues({ ...values, productId: event.target.value })}><option value="">Select product</option>{eligibleProducts.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select><Select id="issue-category" label="Issue category *" value={values.category} onChange={(event) => setValues({ ...values, category: event.target.value })}><option value="">Select category</option><option>Product operation</option><option>Component condition</option><option>Application review</option><option>Documentation</option></Select><Textarea id="issue-description" label="Describe the issue *" rows="5" value={values.description} onChange={(event) => setValues({ ...values, description: event.target.value })} />{error && <div className="form-alert" role="alert">{error}</div>}</form></Modal>}
   </div>;
 }
 

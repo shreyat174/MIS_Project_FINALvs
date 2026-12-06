@@ -1,6 +1,6 @@
-import { useState } from "react";
-import { AlertTriangle, Clock3, ClipboardCheck, FileCheck2, Package, ShieldAlert, Truck, Users } from "lucide-react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { AlertTriangle, Clock3, ClipboardCheck, FileCheck2, FolderKanban, MessageSquare, MoreHorizontal, Package, Pencil, Plus, ShieldAlert, Trash2, Truck, UserPlus, Users } from "lucide-react";
+import { Link, useNavigate, useParams } from "react-router";
 import { useApp } from "../../app/store";
 import { dealers as demoDealers } from "../../data/demoData";
 import { date } from "../../lib/formatting";
@@ -228,24 +228,104 @@ export function MeetingsPage() {
   const [open, setOpen] = useState(false);
   const [values, setValues] = useState({ dealerId: "", date: "", channel: "Meeting", attendees: "", summary: "", next: "" });
   const [error, setError] = useState("");
-  function saveMeeting() {
+  const [saving, setSaving] = useState(false);
+  async function saveMeeting() {
+    if (saving) return;
+    setSaving(true);
+    setError("");
     try {
-      createMeeting(values);
+      await createMeeting(values);
       setOpen(false);
       setValues({ dealerId: "", date: "", channel: "Meeting", attendees: "", summary: "", next: "" });
-      setError("");
     } catch (exception) {
       setError(exception.message);
+    } finally {
+      setSaving(false);
     }
   }
-  return <div className="page"><PageHeader title="Meetings" actions={<Button onClick={() => setOpen(true)}>Record meeting</Button>} /><DataTable rows={meetings} columns={[{ key: "date", label: "Date", render: (item) => date(item.date) }, { key: "dealer", label: "Dealer", render: (item) => dealerName(item.dealerId, dealers) }, { key: "summary", label: "Summary" }, { key: "attendees", label: "Attendees" }, { key: "next", label: "Next step" }]} />{open && <Modal title="Record meeting" description="Create durable relationship context and follow-up actions." onClose={() => { setOpen(false); setError(""); }} footer={<><Button variant="ghost" onClick={() => { setOpen(false); setError(""); }}>Cancel</Button><Button onClick={saveMeeting}>Save meeting</Button></>}><div className="form-grid"><Select id="meeting-dealer" label="Dealer *" value={values.dealerId} onChange={(event) => setValues({ ...values, dealerId: event.target.value })}>{dealers.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</Select><Input id="meeting-date" label="Date and time *" type="datetime-local" value={values.date} onChange={(event) => setValues({ ...values, date: event.target.value })} /><Input id="attendees" label="Attendees *" value={values.attendees} onChange={(event) => setValues({ ...values, attendees: event.target.value })} /></div><Textarea id="summary" label="Summary *" rows="4" value={values.summary} onChange={(event) => setValues({ ...values, summary: event.target.value })} /><Textarea id="commitments" label="Commitments and next steps" rows="3" value={values.next} onChange={(event) => setValues({ ...values, next: event.target.value })} />{error && <div className="form-alert" role="alert">{error}</div>}</Modal>}</div>;
+  return <div className="page"><PageHeader title="Meetings" actions={<Button onClick={() => { setError(""); setOpen(true); }}>Record meeting</Button>} /><DataTable rows={meetings} columns={[{ key: "date", label: "Date", render: (item) => date(item.date) }, { key: "dealer", label: "Dealer", render: (item) => dealerName(item.dealerId, dealers) }, { key: "summary", label: "Summary" }, { key: "attendees", label: "Attendees" }, { key: "next", label: "Next step" }]} />{open && <Modal title="Record meeting" description="Create durable relationship context and follow-up actions." onClose={() => { if (!saving) { setOpen(false); setError(""); } }} footer={<><Button variant="ghost" disabled={saving} onClick={() => { setOpen(false); setError(""); }}>Cancel</Button><Button disabled={saving} onClick={saveMeeting}>{saving ? "Saving meeting…" : "Save meeting"}</Button></>}><div className="form-grid"><Select id="meeting-dealer" label="Dealer *" value={values.dealerId} onChange={(event) => setValues({ ...values, dealerId: event.target.value })}><option value="" disabled>Select a dealer</option>{dealers.map((item) => <option value={item.id} key={item.id}>{item.name}</option>)}</Select><Input id="meeting-date" label="Date and time *" type="datetime-local" value={values.date} onChange={(event) => setValues({ ...values, date: event.target.value })} /><Input id="attendees" label="Attendees *" value={values.attendees} onChange={(event) => setValues({ ...values, attendees: event.target.value })} /></div><Textarea id="summary" label="Summary *" rows="4" value={values.summary} onChange={(event) => setValues({ ...values, summary: event.target.value })} /><Textarea id="commitments" label="Commitments and next steps" rows="3" value={values.next} onChange={(event) => setValues({ ...values, next: event.target.value })} />{error && <div className="form-alert" role="alert">{error}</div>}</Modal>}</div>;
 }
 
 export function FollowupsPage() {
-  const { followups, setFollowups, notify, dealers } = useApp();
+  const { followups, updateFollowupStatus, createFollowup, eligibleEmployees, eligibleEmployeesLoading, dealers, user } = useApp();
   const [filter, setFilter] = useState("All");
+  const [savingId, setSavingId] = useState("");
+  const [error, setError] = useState("");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState("");
+  const [form, setForm] = useState({ title: "", dealerId: "", ownerId: "", dueDate: "" });
   const rows = followups.filter((item) => filter === "All" || item.status === filter);
-  return <div className="page"><PageHeader title="Follow-ups" /><div className="filter-bar"><Select id="followup-status" label="Status" value={filter} onChange={(event) => setFilter(event.target.value)}><option>All</option><option>Open</option><option>In Progress</option><option>Completed</option><option>Cancelled</option></Select></div><div className="board">{["Open", "In Progress", "Completed"].map((status) => <section key={status}><header><h2>{status}</h2><span>{rows.filter((item) => item.status === status).length}</span></header>{rows.filter((item) => item.status === status).map((item) => <article key={item.id}><StatusBadge tone={item.dueDate < "2025-05-20" && item.status !== "Completed" ? "error" : "info"}>{item.dueDate < "2025-05-20" && item.status !== "Completed" ? "Overdue" : date(item.dueDate)}</StatusBadge><h3>{item.title}</h3><p>{dealerName(item.dealerId, dealers)}</p><small>{item.owner}</small>{item.status !== "Completed" && <Button compact variant="secondary" onClick={() => { setFollowups((items) => items.map((entry) => entry.id === item.id ? { ...entry, status: "Completed" } : entry)); notify("Follow-up marked complete."); }}>Mark complete</Button>}</article>)}</section>)}</div></div>;
+  const employeeOptions = user?.role === "employee"
+    ? [{ id: user.id, full_name: user.name, role: user.role, is_active: true }]
+    : eligibleEmployees;
+
+  async function markComplete(id) {
+    if (savingId) return;
+    setSavingId(id);
+    setError("");
+    try {
+      await updateFollowupStatus(id, "Completed");
+    } catch (exception) {
+      setError(exception.message);
+    } finally {
+      setSavingId("");
+    }
+  }
+  async function saveFollowup(event) {
+    event.preventDefault();
+    if (creating) return;
+    setCreateError("");
+    const ownerId = user?.role === "employee" ? user.id : form.ownerId;
+    const owner = employeeOptions.find((employee) => employee.id === ownerId);
+    if (!form.title.trim() || !form.dealerId || !ownerId || !form.dueDate) {
+      setCreateError("Title, dealer, assigned employee, and due date are required.");
+      return;
+    }
+    if (!owner || owner.role !== "employee" || owner.is_active !== true) {
+      setCreateError("Choose an active employee to assign this follow-up.");
+      return;
+    }
+
+    setCreating(true);
+    try {
+      await createFollowup({
+        title: form.title,
+        dealerId: form.dealerId,
+        ownerId,
+        ownerName: owner.full_name,
+        dueDate: form.dueDate,
+      });
+      setCreateOpen(false);
+      setForm({ title: "", dealerId: "", ownerId: "", dueDate: "" });
+    } catch (exception) {
+      setCreateError(exception.message);
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  return <div className="page">
+    <PageHeader title="Follow-ups" actions={["employee", "admin"].includes(user?.role) && <Button onClick={() => { setCreateError(""); setCreateOpen(true); }}>Create Follow-up</Button>} />
+    <div className="filter-bar"><Select id="followup-status" label="Status" value={filter} onChange={(event) => setFilter(event.target.value)}><option>All</option><option>Open</option><option>In Progress</option><option>Completed</option><option>Cancelled</option></Select></div>
+    {error && <div className="form-alert" role="alert">{error}</div>}
+    <div className="board">{["Open", "In Progress", "Completed"].map((status) => <section key={status}><header><h2>{status}</h2><span>{rows.filter((item) => item.status === status).length}</span></header>{rows.filter((item) => item.status === status).map((item) => <article key={item.id}><StatusBadge tone={item.dueDate < "2025-05-20" && item.status !== "Completed" ? "error" : "info"}>{item.dueDate < "2025-05-20" && item.status !== "Completed" ? "Overdue" : date(item.dueDate)}</StatusBadge><h3>{item.title}</h3><p>{dealerName(item.dealerId, dealers)}</p><small>{item.owner}</small>{item.status !== "Completed" && <Button compact variant="secondary" disabled={Boolean(savingId)} onClick={() => markComplete(item.id)}>{savingId === item.id ? "Updating…" : "Mark complete"}</Button>}</article>)}</section>)}</div>
+    {createOpen && <Modal title="Create Follow-up" description="Assign a dealer follow-up with a due date." onClose={() => { if (!creating) { setCreateOpen(false); setCreateError(""); } }} footer={<><Button variant="ghost" disabled={creating} onClick={() => { setCreateOpen(false); setCreateError(""); }}>Cancel</Button><Button type="submit" form="create-followup-form" disabled={creating}>{creating ? "Saving follow-up…" : "Create Follow-up"}</Button></>}>
+      <form id="create-followup-form" onSubmit={saveFollowup}>
+        <Input id="followup-title" label="Title *" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} required />
+        <Select id="followup-dealer" label="Dealer *" value={form.dealerId} onChange={(event) => setForm({ ...form, dealerId: event.target.value })} required>
+          <option value="" disabled>Select a dealer</option>
+          {dealers.map((dealer) => <option value={dealer.id} key={dealer.id}>{dealer.name}</option>)}
+        </Select>
+        <Select id="followup-owner" label="Assigned employee *" value={user?.role === "employee" ? user.id : form.ownerId} onChange={(event) => setForm({ ...form, ownerId: event.target.value })} disabled={user?.role === "employee" || eligibleEmployeesLoading} required>
+          <option value="" disabled>{eligibleEmployeesLoading ? "Loading employees…" : "Select an employee"}</option>
+          {employeeOptions.map((employee) => <option value={employee.id} key={employee.id}>{employee.full_name}</option>)}
+        </Select>
+        <Input id="followup-due-date" label="Due date *" type="date" value={form.dueDate} onChange={(event) => setForm({ ...form, dueDate: event.target.value })} required />
+        {createError && <div className="form-alert" role="alert">{createError}</div>}
+      </form>
+    </Modal>}
+  </div>;
 }
 
 export function WarrantyQueue() {
@@ -260,39 +340,759 @@ export function WarrantyReview() {
   const [reason, setReason] = useState("");
   const [error, setError] = useState("");
   const [confirmDecision, setConfirmDecision] = useState(false);
+  const [saving, setSaving] = useState(false);
   const ticket = tickets.find((item) => item.id === ticketId);
   if (!ticket) return <div className="page"><EmptyState title="Ticket unavailable" /></div>;
   function reviewDecision() { setError(""); if (!decision || reason.trim().length < 12) return setError("Select a decision and provide a meaningful reason of at least 12 characters."); setConfirmDecision(true); }
-  function save() {
+  async function save() {
+    setSaving(true);
+    setError("");
     try {
-      decideWarranty(ticket.id, decision, reason);
+      await decideWarranty(ticket.id, decision, reason);
       setConfirmDecision(false);
       setDecision("");
       setReason("");
-      setError("");
     } catch (exception) {
-      setConfirmDecision(false);
       setError(exception.message);
+    } finally {
+      setSaving(false);
     }
   }
   const relatedOrder = orders.find((item) => item.id === ticket.orderId);
-  return <div className="page"><nav className="back-link"><Link to="/internal/warranty">← Back to Warranty Cases</Link></nav><PageHeader eyebrow={dealerName(ticket.dealerId, dealers)} title={ticket.code} description={`Submitted ${date(ticket.date)} · ${products.find((item) => item.id === ticket.productId)?.name}`} actions={<StatusBadge>{ticket.status}</StatusBadge>} /><div className="two-column"><Card title="Case context"><dl className="detail-list"><div><dt>Issue category</dt><dd>{ticket.category}</dd></div><div><dt>Description</dt><dd>{ticket.description}</dd></div><div><dt>Related order</dt><dd>{relatedOrder ? <Link to={`/internal/orders/${relatedOrder.id}`}>{relatedOrder.code}</Link> : "Not linked"}</dd></div></dl></Card><Card title="Current eligibility"><div className="decision"><StatusBadge>{ticket.eligibility}</StatusBadge><p>{ticket.reason}</p><small>{ticket.approver ? `Decided by ${ticket.approver}${ticket.decisionAt ? ` · ${ticket.decisionAt}` : ""}` : "No decision recorded"}</small></div></Card></div><Card title="Make eligibility decision" description="Your authenticated demo identity and a local timestamp are recorded. A backend is still required for trusted authorization."><div className="decision-form"><Select id="decision" label="Decision *" value={decision} onChange={(event) => setDecision(event.target.value)}><option value="">Select decision</option><option>Eligible</option><option>Not eligible</option><option>More information required</option></Select><Textarea id="decision-reason" label="Decision reason *" rows="4" value={reason} onChange={(event) => setReason(event.target.value)} />{error && <div className="form-alert" role="alert">{error}</div>}<Button onClick={reviewDecision}>Review decision</Button></div></Card><Card title="Decision and update history"><ol className="timeline">{(ticket.decisionHistory || []).toReversed().map((item) => <li key={item.id}><span /><div><strong>{item.decision}: {item.reason}</strong><small>{item.approver} · {item.decidedAt}</small></div></li>)}{ticket.internalUpdates.map((item) => <li key={item}><span /><div><strong>{item}</strong><small>Internal-only update</small></div></li>)}</ol></Card>{confirmDecision && <Modal title={`Confirm: ${decision}`} description="This consequential action records your identity and updates the client-visible eligibility state." onClose={() => setConfirmDecision(false)} footer={<><Button variant="ghost" onClick={() => setConfirmDecision(false)}>Go back</Button><Button variant={decision === "Not eligible" ? "destructive" : "primary"} onClick={save}>Confirm decision</Button></>}><dl className="detail-list"><div><dt>Ticket</dt><dd>{ticket.code}</dd></div><div><dt>Decision</dt><dd>{decision}</dd></div><div><dt>Reason</dt><dd>{reason}</dd></div><div><dt>Approver</dt><dd>{user.name}</dd></div></dl></Modal>}</div>;
+  return <div className="page"><nav className="back-link"><Link to="/internal/warranty">← Back to Warranty Cases</Link></nav><PageHeader eyebrow={dealerName(ticket.dealerId, dealers)} title={ticket.code} description={`Submitted ${date(ticket.date)} · ${products.find((item) => item.id === ticket.productId)?.name}`} actions={<StatusBadge>{ticket.status}</StatusBadge>} /><div className="two-column"><Card title="Case context"><dl className="detail-list"><div><dt>Issue category</dt><dd>{ticket.category}</dd></div><div><dt>Description</dt><dd>{ticket.description}</dd></div><div><dt>Related order</dt><dd>{relatedOrder ? <Link to={`/internal/orders/${relatedOrder.id}`}>{relatedOrder.code}</Link> : "Not linked"}</dd></div></dl></Card><Card title="Current eligibility"><div className="decision"><StatusBadge>{ticket.eligibility}</StatusBadge><p>{ticket.reason}</p><small>{ticket.approver ? `Decided by ${ticket.approver}${ticket.decisionAt ? ` · ${ticket.decisionAt}` : ""}` : "No decision recorded"}</small></div></Card></div><Card title="Make eligibility decision" description="Your authenticated review and its dealer-visible explanation are recorded."><div className="decision-form"><Select id="decision" label="Decision *" value={decision} onChange={(event) => setDecision(event.target.value)}><option value="">Select decision</option><option>Eligible</option><option>Not eligible</option><option>More information required</option></Select><Textarea id="decision-reason" label="Decision reason *" rows="4" value={reason} onChange={(event) => setReason(event.target.value)} />{error && !confirmDecision && <div className="form-alert" role="alert">{error}</div>}<Button disabled={saving} onClick={reviewDecision}>Review decision</Button></div></Card><Card title="Decision and update history"><ol className="timeline">{(ticket.decisionHistory || []).toReversed().map((item) => <li key={item.id}><span /><div><strong>{item.decision}: {item.reason}</strong><small>{item.approver} · {item.decidedAt}</small></div></li>)}{ticket.internalUpdates.map((item) => <li key={item}><span /><div><strong>{item}</strong><small>Internal-only update</small></div></li>)}</ol></Card>{confirmDecision && <Modal title={`Confirm: ${decision}`} description="This consequential action records your identity and updates the client-visible eligibility state." onClose={() => { if (!saving) setConfirmDecision(false); }} footer={<><Button variant="ghost" disabled={saving} onClick={() => setConfirmDecision(false)}>Go back</Button><Button disabled={saving} variant={decision === "Not eligible" ? "destructive" : "primary"} onClick={save}>{saving ? "Saving…" : "Confirm decision"}</Button></>}><dl className="detail-list"><div><dt>Ticket</dt><dd>{ticket.code}</dd></div><div><dt>Decision</dt><dd>{decision}</dd></div><div><dt>Reason</dt><dd>{reason}</dd></div><div><dt>Approver</dt><dd>{user.name}</dd></div></dl>{error && <div className="form-alert" role="alert">{error}</div>}</Modal>}</div>;
+}
+
+function TeamsProjectPanel({ projects, selectedProjectId, onSelectProject, loading, error, isAdmin, canCreateProject, employees, employeesLoading, members, membersLoading, onCreateProject, onRenameProject, onDeleteProject, onAddMember, onRemoveMember }) {
+  const [createOpen, setCreateOpen] = useState(false);
+  const [projectName, setProjectName] = useState("");
+  const [createError, setCreateError] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [manageProjectId, setManageProjectId] = useState("");
+  const [editingProject, setEditingProject] = useState(null);
+  const [renameProjectName, setRenameProjectName] = useState("");
+  const [renameError, setRenameError] = useState("");
+  const [renaming, setRenaming] = useState(false);
+  const [deletingProject, setDeletingProject] = useState(null);
+  const [deleteError, setDeleteError] = useState("");
+  const [deleting, setDeleting] = useState(false);
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState("");
+  const [memberSaving, setMemberSaving] = useState("");
+  const [memberError, setMemberError] = useState("");
+  const selectedProject = projects.find((project) => project.id === selectedProjectId);
+  const availableEmployees = employees.filter((employee) => !selectedProject?.memberIds.includes(employee.id));
+
+  async function createProject(event) {
+    event.preventDefault();
+    if (creating || !projectName.trim()) {
+      setCreateError("A project name is required.");
+      return;
+    }
+    setCreating(true);
+    setCreateError("");
+    try {
+      const project = await onCreateProject(projectName.trim());
+      setProjectName("");
+      setCreateOpen(false);
+      onSelectProject(project.id);
+    } catch (saveError) {
+      setCreateError(saveError.message);
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function renameProject(event) {
+    event.preventDefault();
+    if (!editingProject || renaming || !renameProjectName.trim()) {
+      setRenameError("A project name is required.");
+      return;
+    }
+    setRenaming(true);
+    setRenameError("");
+    try {
+      await onRenameProject(editingProject.id, renameProjectName.trim());
+      setEditingProject(null);
+    } catch (saveError) {
+      setRenameError(saveError.message);
+    } finally {
+      setRenaming(false);
+    }
+  }
+
+  async function deleteProject() {
+    if (!deletingProject || deleting) return;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await onDeleteProject(deletingProject.id);
+      setDeletingProject(null);
+    } catch (deleteFailure) {
+      setDeleteError(deleteFailure.message);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  async function addMember(event) {
+    event.preventDefault();
+    if (!selectedEmployeeId || memberSaving) return;
+    setMemberSaving(selectedEmployeeId);
+    setMemberError("");
+    try {
+      await onAddMember(selectedEmployeeId);
+      setSelectedEmployeeId("");
+    } catch (saveError) {
+      setMemberError(saveError.message);
+    } finally {
+      setMemberSaving("");
+    }
+  }
+
+  async function removeMember(profileId) {
+    setMemberSaving(profileId);
+    setMemberError("");
+    try {
+      await onRemoveMember(profileId);
+    } catch (saveError) {
+      setMemberError(saveError.message);
+    } finally {
+      setMemberSaving("");
+    }
+  }
+
+  return <section className="teams-panel teams-panel--projects" aria-label="Projects">
+    <header className="teams-panel__header">
+      <div><h2><FolderKanban size={18} />Projects</h2><small>{projects.length} accessible</small></div>
+      {isAdmin && <Button compact disabled={!canCreateProject} onClick={() => { setCreateError(""); setCreateOpen(true); }}><Plus size={15} />New</Button>}
+    </header>
+    <div className="teams-panel__scroll">
+      {loading && <p className="teams-panel__state">Loading projects…</p>}
+      {!loading && projects.length === 0 && <EmptyState title={isAdmin ? "No projects yet" : "No assigned projects"} description={isAdmin ? "Create a project to start a workspace." : "An admin must add you to a project."} />}
+      {projects.map((project) => <div key={project.id} className="teams-project-row">
+        <button type="button" className={`teams-project-item ${project.id === selectedProjectId ? "is-active" : ""}`} onClick={() => onSelectProject(project.id)}>
+          <strong>{project.name}</strong><small>{project.memberIds.length} project {project.memberIds.length === 1 ? "member" : "members"}</small>
+        </button>
+        {isAdmin && <div className="teams-manage-menu">
+          <Button compact variant="ghost" aria-label={`Manage ${project.name}`} aria-expanded={manageProjectId === project.id} onClick={() => setManageProjectId((current) => current === project.id ? "" : project.id)}><MoreHorizontal size={17} /></Button>
+          {manageProjectId === project.id && <div className="teams-manage-menu__items" role="menu">
+            <button type="button" role="menuitem" onClick={() => {
+              setManageProjectId("");
+              setRenameProjectName(project.name);
+              setRenameError("");
+              setEditingProject(project);
+            }}><Pencil size={14} />Rename project</button>
+            <button type="button" role="menuitem" className="is-danger" onClick={() => {
+              setManageProjectId("");
+              setDeleteError("");
+              setDeletingProject(project);
+            }}><Trash2 size={14} />Delete project</button>
+          </div>}
+        </div>}
+      </div>)}
+      {selectedProject && <section className="teams-panel__subsection">
+        <h3>Project members <span>{members.length}</span></h3>
+        {membersLoading && <small className="teams-panel__muted">Refreshing project membership…</small>}
+        {!membersLoading && members.length === 0 && <small className="teams-panel__muted">No active employee members.</small>}
+        <ul className="teams-member-list">
+          {members.map((member) => <li key={member.id}>
+            <span><strong>{member.name}</strong><small>{member.role === "admin" ? "Admin" : member.isActive ? "Employee" : "Inactive member"}</small></span>
+            {isAdmin && <Button compact variant="ghost" disabled={Boolean(memberSaving)} aria-label={`Remove ${member.name} from project`} onClick={() => { void removeMember(member.id); }}><Trash2 size={15} /></Button>}
+          </li>)}
+        </ul>
+        {isAdmin && <form className="teams-inline-form" onSubmit={addMember}>
+          <label htmlFor="teams-project-employee">Add active employee</label>
+          <select id="teams-project-employee" value={selectedEmployeeId} onChange={(event) => setSelectedEmployeeId(event.target.value)} disabled={employeesLoading || availableEmployees.length === 0}>
+            <option value="">{employeesLoading ? "Loading employees…" : "Select employee"}</option>
+            {availableEmployees.map((employee) => <option key={employee.id} value={employee.id}>{employee.full_name}</option>)}
+          </select>
+          <Button compact type="submit" disabled={!selectedEmployeeId || Boolean(memberSaving)}><UserPlus size={15} />Add</Button>
+          {availableEmployees.length === 0 && !employeesLoading && <small className="teams-panel__muted">No active employees available to add.</small>}
+          {memberError && <div className="form-alert" role="alert">{memberError}</div>}
+        </form>}
+      </section>}
+    </div>
+    {error && <div className="teams-panel__error" role="alert">{error}</div>}
+    {createOpen && <Modal title="Create project" description="Projects are available only to their assigned members and admins." onClose={() => { if (!creating) setCreateOpen(false); }}>
+      <form className="teams-modal-form" onSubmit={createProject}>
+        <Input id="teams-project-name" label="Project name *" value={projectName} onChange={(event) => setProjectName(event.target.value)} required maxLength={120} />
+        {createError && <div className="form-alert" role="alert">{createError}</div>}
+        <div className="teams-modal-form__actions"><Button type="button" variant="ghost" disabled={creating} onClick={() => setCreateOpen(false)}>Cancel</Button><Button type="submit" disabled={creating}>{creating ? "Creating…" : "Create project"}</Button></div>
+      </form>
+    </Modal>}
+    {editingProject && <Modal title="Rename project" description="Update the name shown to project members." onClose={() => { if (!renaming) setEditingProject(null); }}>
+      <form className="teams-modal-form" onSubmit={renameProject}>
+        <Input id="teams-rename-project" label="Project name *" value={renameProjectName} onChange={(event) => setRenameProjectName(event.target.value)} required maxLength={120} />
+        {renameError && <div className="form-alert" role="alert">{renameError}</div>}
+        <div className="teams-modal-form__actions"><Button type="button" variant="ghost" disabled={renaming} onClick={() => setEditingProject(null)}>Cancel</Button><Button type="submit" disabled={renaming}>{renaming ? "Saving…" : "Save name"}</Button></div>
+      </form>
+    </Modal>}
+    {deletingProject && <Modal title="Delete project?" description={`This permanently deletes ${deletingProject.name} and its project memberships, conversations, conversation memberships, and messages.`} onClose={() => { if (!deleting) setDeletingProject(null); }} footer={<><Button variant="ghost" disabled={deleting} onClick={() => setDeletingProject(null)}>Cancel</Button><Button variant="destructive" disabled={deleting} onClick={() => { void deleteProject(); }}>{deleting ? "Deleting…" : "Delete project"}</Button></>}>
+      <p>This action cannot be undone.</p>
+      {deleteError && <div className="form-alert" role="alert">{deleteError}</div>}
+    </Modal>}
+  </section>;
+}
+
+function TeamsConversationPanel({ project, conversations, selectedConversationId, onSelectConversation, loading, error, user, eligibleMembers, eligibleMembersLoading, eligibleMembersError, onCreateConversation, onAddMember, onRemoveMember }) {
+  const [createOpen, setCreateOpen] = useState(false);
+  const [title, setTitle] = useState("");
+  const [purpose, setPurpose] = useState("");
+  const [createError, setCreateError] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [selectedMemberId, setSelectedMemberId] = useState("");
+  const [memberSaving, setMemberSaving] = useState("");
+  const [memberError, setMemberError] = useState("");
+  const selected = conversations.find((conversation) => conversation.id === selectedConversationId);
+  const isAdmin = user?.role === "admin";
+  const canManageMembers = Boolean(selected && (isAdmin || selected.createdBy === user?.id));
+  const availableMembers = eligibleMembers.filter((member) => !selected?.memberIds.includes(member.id));
+
+  async function createConversation(event) {
+    event.preventDefault();
+    if (creating || !title.trim() || !purpose.trim()) {
+      setCreateError("A conversation title and purpose are required.");
+      return;
+    }
+    setCreating(true);
+    setCreateError("");
+    try {
+      const conversation = await onCreateConversation(title.trim(), purpose.trim());
+      setTitle("");
+      setPurpose("");
+      setCreateOpen(false);
+      await onSelectConversation(conversation.id);
+    } catch (saveError) {
+      setCreateError(saveError.message);
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function addMember(event) {
+    event.preventDefault();
+    if (!selectedMemberId || memberSaving) return;
+    setMemberSaving(selectedMemberId);
+    setMemberError("");
+    try {
+      await onAddMember(selectedMemberId);
+      setSelectedMemberId("");
+    } catch (saveError) {
+      setMemberError(saveError.message);
+    } finally {
+      setMemberSaving("");
+    }
+  }
+
+  async function removeMember(profileId) {
+    setMemberSaving(profileId);
+    setMemberError("");
+    try {
+      await onRemoveMember(profileId);
+    } catch (saveError) {
+      setMemberError(saveError.message);
+    } finally {
+      setMemberSaving("");
+    }
+  }
+
+  return <section className="teams-panel teams-panel--conversations" aria-label="Project conversations">
+    <header className="teams-panel__header">
+      <div><h2><MessageSquare size={18} />Conversations</h2><small>{project?.name || "Select a project"}</small></div>
+      {project && <Button compact onClick={() => { setCreateError(""); setCreateOpen(true); }}><Plus size={15} />New</Button>}
+    </header>
+    <div className="teams-panel__scroll">
+      {!project && <EmptyState title="Select a project" description="Choose a project to see its conversations." />}
+      {project && loading && <p className="teams-panel__state">Loading conversations…</p>}
+      {project && !loading && conversations.length === 0 && <EmptyState title="No conversations yet" description="Create a group conversation for this project." />}
+      {conversations.map((conversation) => <button key={conversation.id} type="button" className={`teams-conversation-item ${conversation.id === selectedConversationId ? "is-active" : ""}`} onClick={() => onSelectConversation(conversation.id)}>
+        <strong>{conversation.title}</strong><small>{conversation.purpose}</small><small>{conversation.memberIds.length} {conversation.memberIds.length === 1 ? "member" : "members"}</small>
+      </button>)}
+      {selected && <section className="teams-panel__subsection">
+        <h3>Members <span>{selected.memberIds.length}</span></h3>
+        <ul className="teams-member-list">
+          {selected.memberIds.map((profileId) => {
+            const member = eligibleMembers.find((candidate) => candidate.id === profileId);
+            const memberName = member?.name || (profileId === user?.id ? user.name : "Former or unavailable member");
+            return <li key={profileId}>
+              <span><strong>{memberName}</strong><small>{member?.role === "admin" ? "Admin" : member ? "Employee" : "Unavailable"}</small></span>
+              {canManageMembers && (isAdmin || profileId !== user?.id) && <Button compact variant="ghost" disabled={Boolean(memberSaving)} aria-label={`Remove ${memberName} from conversation`} onClick={() => { void removeMember(profileId); }}><Trash2 size={15} /></Button>}
+            </li>;
+          })}
+        </ul>
+        {canManageMembers && <form className="teams-inline-form" onSubmit={addMember}>
+          <label htmlFor="teams-conversation-member">Add eligible member</label>
+          <select id="teams-conversation-member" value={selectedMemberId} onChange={(event) => setSelectedMemberId(event.target.value)} disabled={eligibleMembersLoading || Boolean(eligibleMembersError) || availableMembers.length === 0}>
+            <option value="">{eligibleMembersLoading ? "Loading eligible members…" : "Select member"}</option>
+            {availableMembers.map((member) => <option key={member.id} value={member.id}>{member.name} · {member.role}</option>)}
+          </select>
+          <Button compact type="submit" disabled={!selectedMemberId || Boolean(memberSaving) || eligibleMembersLoading || Boolean(eligibleMembersError)}><UserPlus size={15} />Add</Button>
+          {!eligibleMembersLoading && !eligibleMembersError && availableMembers.length === 0 && <small className="teams-panel__muted">All eligible members are already included.</small>}
+          {memberError && <div className="form-alert" role="alert">{memberError}</div>}
+        </form>}
+        {!canManageMembers && <small className="teams-panel__muted">Only the conversation creator or an admin can manage members.</small>}
+        {eligibleMembersError && <div className="form-alert" role="alert">{eligibleMembersError}</div>}
+      </section>}
+    </div>
+    {error && <div className="teams-panel__error" role="alert">{error}</div>}
+    {createOpen && <Modal title="Create conversation" description={`Create a group conversation in ${project?.name || "this project"}.`} onClose={() => { if (!creating) setCreateOpen(false); }}>
+      <form className="teams-modal-form" onSubmit={createConversation}>
+        <Input id="teams-conversation-title" label="Title *" value={title} onChange={(event) => setTitle(event.target.value)} required maxLength={120} />
+        <Textarea id="teams-conversation-purpose" label="Purpose *" value={purpose} onChange={(event) => setPurpose(event.target.value)} required maxLength={500} rows="3" />
+        {createError && <div className="form-alert" role="alert">{createError}</div>}
+        <div className="teams-modal-form__actions"><Button type="button" variant="ghost" disabled={creating} onClick={() => setCreateOpen(false)}>Cancel</Button><Button type="submit" disabled={creating}>{creating ? "Creating…" : "Create conversation"}</Button></div>
+      </form>
+    </Modal>}
+  </section>;
+}
+
+function TeamsMessagePanel({ conversation, messages, loading, error, canSend, isAdmin, onSend, onRenameConversation, onDeleteConversation }) {
+  const [message, setMessage] = useState("");
+  const [sending, setSending] = useState(false);
+  const [sendError, setSendError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [manageOpen, setManageOpen] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameTitle, setRenameTitle] = useState("");
+  const [renamePurpose, setRenamePurpose] = useState("");
+  const [renameError, setRenameError] = useState("");
+  const [renaming, setRenaming] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const [deleting, setDeleting] = useState(false);
+
+  useEffect(() => {
+    setMessage("");
+    setSendError("");
+    setSuccess("");
+    setRenameTitle(conversation?.title || "");
+    setRenamePurpose(conversation?.purpose || "");
+    setManageOpen(false);
+    setRenameOpen(false);
+    setConfirmDelete(false);
+  }, [conversation?.id, conversation?.title, conversation?.purpose]);
+
+  async function send(event) {
+    event?.preventDefault();
+    if (sending || !message.trim() || !conversation || !canSend) return;
+    setSending(true);
+    setSendError("");
+    setSuccess("");
+    try {
+      await onSend(message.trim());
+      setMessage("");
+      setSuccess("Message sent.");
+    } catch (saveError) {
+      setSendError(saveError.message);
+    } finally {
+      setSending(false);
+    }
+  }
+
+  async function renameConversation(event) {
+    event.preventDefault();
+    if (!conversation || renaming || !renameTitle.trim() || !renamePurpose.trim()) {
+      setRenameError("A conversation title and purpose are required.");
+      return;
+    }
+    setRenaming(true);
+    setRenameError("");
+    try {
+      await onRenameConversation(conversation.id, renameTitle.trim(), renamePurpose.trim());
+      setRenameOpen(false);
+    } catch (saveError) {
+      setRenameError(saveError.message);
+    } finally {
+      setRenaming(false);
+    }
+  }
+
+  async function deleteConversation() {
+    if (!conversation || deleting) return;
+    setDeleting(true);
+    setDeleteError("");
+    try {
+      await onDeleteConversation(conversation.id);
+      setConfirmDelete(false);
+    } catch (deleteFailure) {
+      setDeleteError(deleteFailure.message);
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  return <section className="teams-panel teams-panel--messages" aria-label="Messages">
+    {conversation ? <>
+      <header className="teams-chat-header">
+        <div><small>{conversation.purpose}</small><h2>{conversation.title}</h2></div>
+        <div className="teams-chat-header__actions">
+          <StatusBadge tone="info">Project</StatusBadge>
+          {isAdmin && <div className="teams-manage-menu">
+            <Button compact variant="ghost" aria-label={`Manage ${conversation.title}`} aria-expanded={manageOpen} onClick={() => setManageOpen((current) => !current)}><MoreHorizontal size={17} /></Button>
+            {manageOpen && <div className="teams-manage-menu__items" role="menu">
+              <button type="button" role="menuitem" onClick={() => {
+                setManageOpen(false);
+                setRenameTitle(conversation.title);
+                setRenamePurpose(conversation.purpose);
+                setRenameError("");
+                setRenameOpen(true);
+              }}><Pencil size={14} />Rename conversation</button>
+              <button type="button" role="menuitem" className="is-danger" onClick={() => {
+                setManageOpen(false);
+                setDeleteError("");
+                setConfirmDelete(true);
+              }}><Trash2 size={14} />Delete conversation</button>
+            </div>}
+          </div>}
+        </div>
+      </header>
+      <div className="teams-chat-messages" aria-live="polite">
+        {loading && <p className="teams-panel__state">Loading messages…</p>}
+        {!loading && messages.length === 0 && <EmptyState title="No messages yet" description="Start the conversation with a text message." />}
+        {messages.map((item) => <article key={item.id}>
+          <span className="avatar">{(item.author || "User").split(" ").map((part) => part[0]).join("").slice(0, 2)}</span>
+          <div><header><strong>{item.author || "User"}</strong><time>{item.time}</time></header><p>{item.text}</p></div>
+        </article>)}
+      </div>
+      {error && <div className="teams-panel__error" role="alert">{error}</div>}
+      {canSend ? <form className="teams-chat-composer" onSubmit={(event) => { void send(event); }}>
+        <label htmlFor="teams-message">Message</label>
+        <textarea id="teams-message" rows="3" value={message} disabled={sending} onChange={(event) => { setMessage(event.target.value); setSuccess(""); }} onKeyDown={(event) => {
+          if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            event.preventDefault();
+            void send();
+          }
+        }} placeholder="Write a message…" />
+        {sendError && <div className="form-alert" role="alert">{sendError}</div>}
+        {success && <p className="teams-success" role="status">{success}</p>}
+        <div><small>Enter to send · Shift+Enter for a new line</small><Button type="submit" disabled={sending || !message.trim()}>{sending ? "Sending…" : "Send message"}</Button></div>
+      </form> : <div className="teams-panel__notice">You must be a conversation member to send messages.</div>}
+      {renameOpen && <Modal title="Rename conversation" description="Update the title and purpose shown to project members." onClose={() => { if (!renaming) setRenameOpen(false); }}>
+        <form className="teams-modal-form" onSubmit={renameConversation}>
+          <Input id="teams-rename-conversation-title" label="Title *" value={renameTitle} onChange={(event) => setRenameTitle(event.target.value)} required maxLength={120} />
+          <Textarea id="teams-rename-conversation-purpose" label="Purpose *" value={renamePurpose} onChange={(event) => setRenamePurpose(event.target.value)} required maxLength={500} rows="3" />
+          {renameError && <div className="form-alert" role="alert">{renameError}</div>}
+          <div className="teams-modal-form__actions"><Button type="button" variant="ghost" disabled={renaming} onClick={() => setRenameOpen(false)}>Cancel</Button><Button type="submit" disabled={renaming}>{renaming ? "Saving…" : "Save changes"}</Button></div>
+        </form>
+      </Modal>}
+      {confirmDelete && <Modal title="Delete conversation?" description={`This permanently deletes “${conversation.title}”, all its messages, and all conversation membership records.`} onClose={() => { if (!deleting) setConfirmDelete(false); }} footer={<><Button variant="ghost" disabled={deleting} onClick={() => setConfirmDelete(false)}>Cancel</Button><Button variant="destructive" disabled={deleting} onClick={() => { void deleteConversation(); }}>{deleting ? "Deleting…" : "Delete conversation"}</Button></>}>
+        <p>This action cannot be undone.</p>
+        {deleteError && <div className="form-alert" role="alert">{deleteError}</div>}
+      </Modal>}
+    </> : <div className="teams-panel__empty"><EmptyState title="Select a conversation" description="Choose a project conversation to view its messages." /></div>}
+  </section>;
 }
 
 export function TeamsPage() {
-  const { discussionId } = useParams();
-  const [searchParams] = useSearchParams();
-  const { discussions, sendDiscussionMessage, dealers } = useApp();
-  const requestedDealer = searchParams.get("dealer");
-  const initialDiscussion = discussions.find((item) => item.id === discussionId)
-    || discussions.find((item) => item.dealerId === requestedDealer)
-    || discussions[0];
-  const [activeId, setActiveId] = useState(initialDiscussion?.id);
-  const [message, setMessage] = useState("");
-  const active = discussions.find((item) => item.id === activeId) || initialDiscussion;
-  function send() { if (!message.trim() || !active) return; sendDiscussionMessage(active.id, message); setMessage(""); }
-  if (!active) return <div className="page"><EmptyState title="No discussions available" /></div>;
-  return <div className="page page--teams"><PageHeader title="Teams" description="Internal dealer and order discussions. Never visible to client accounts." /><div className="teams-layout"><aside className="discussion-list" aria-label="Discussions"><h2>Discussions</h2>{discussions.map((item) => <button key={item.id} className={item.id === active.id ? "active" : ""} onClick={() => setActiveId(item.id)}><span>{item.scope === "Dealer" ? <Users size={17} /> : <Package size={17} />}</span><div><strong>{item.title}</strong><small>{item.scope} discussion</small></div></button>)}</aside><section className="conversation"><header><div><small>{active.scope} discussion</small><h2>{active.title}</h2></div><StatusBadge tone="info">Internal only</StatusBadge></header><div className="messages" aria-live="polite">{active.messages.map((item) => <article key={item.id}><span className="avatar">{item.author.split(" ").map((part) => part[0]).join("").slice(0, 2)}</span><div><header><strong>{item.author}</strong><time>{item.time}</time></header><p>{item.text}</p></div></article>)}</div><div className="composer"><label htmlFor="team-message">Message</label><textarea id="team-message" rows="3" value={message} onChange={(event) => setMessage(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); send(); } }} placeholder="Write an internal message…" /><div><small>Enter to send · Shift+Enter for a new line</small><Button onClick={send}>Send message</Button></div></div></section><aside className="context-panel"><h2>Context</h2><dl><div><dt>Dealer</dt><dd>{dealerName(active.dealerId, dealers)}</dd></div><div><dt>Scope</dt><dd>{active.scope}</dd></div><div><dt>Related order</dt><dd>{active.orderId || "General dealer context"}</dd></div></dl><div className="info-callout"><ShieldAlert size={18} /><p>Messages are the authoritative record. AI summaries are disabled in this demo.</p></div></aside></div></div>;
+  const { discussionId: routeConversationId } = useParams();
+  const {
+    user, demoMode, teamsProjects, teamsLoading, teamsError, eligibleEmployees, eligibleEmployeesLoading,
+    refreshTeamsProjects, loadTeamsProjectMembers, loadTeamsEligibleMembers, loadTeamsConversations, loadTeamsMessages,
+    createTeamsProject, renameTeamsProject, deleteTeamsProject, addTeamsProjectMember, removeTeamsProjectMember,
+    createTeamsConversation, renameTeamsConversation, deleteTeamsConversation,
+    addTeamsConversationMember, removeTeamsConversationMember, sendTeamsMessage,
+  } = useApp();
+  const [selectedProjectId, setSelectedProjectId] = useState(null);
+  const [projectMembers, setProjectMembers] = useState([]);
+  const [eligibleMembers, setEligibleMembers] = useState([]);
+  const [eligibleMembersLoading, setEligibleMembersLoading] = useState(false);
+  const [eligibleMembersError, setEligibleMembersError] = useState("");
+  const [conversations, setConversations] = useState([]);
+  const [selectedConversationId, setSelectedConversationId] = useState("");
+  const [messages, setMessages] = useState([]);
+  const [projectMembersLoading, setProjectMembersLoading] = useState(false);
+  const [conversationLoading, setConversationLoading] = useState(false);
+  const [messagesLoading, setMessagesLoading] = useState(false);
+  const [projectDataError, setProjectDataError] = useState("");
+  const [conversationError, setConversationError] = useState("");
+  const [messagesError, setMessagesError] = useState("");
+  const projectMembersRequest = useRef(0);
+  const eligibleMembersRequest = useRef(0);
+  const selectedProject = selectedProjectId === null
+    ? teamsProjects[0] || null
+    : teamsProjects.find((project) => project.id === selectedProjectId) || null;
+  const activeProjectId = selectedProject?.id || "";
+  const selectedConversation = conversations.find((conversation) => conversation.id === selectedConversationId) || null;
+
+  useEffect(() => {
+    if (!activeProjectId) {
+      projectMembersRequest.current += 1;
+      eligibleMembersRequest.current += 1;
+      setProjectMembers([]);
+      setEligibleMembers([]);
+      setEligibleMembersLoading(false);
+      setEligibleMembersError("");
+      setConversations([]);
+      setSelectedConversationId("");
+      setProjectMembersLoading(false);
+      setConversationLoading(false);
+      setProjectDataError("");
+      setConversationError("");
+      return undefined;
+    }
+    let alive = true;
+    const projectRequestId = ++projectMembersRequest.current;
+    const eligibleRequestId = ++eligibleMembersRequest.current;
+    setProjectMembersLoading(true);
+    setConversationLoading(true);
+    setEligibleMembersLoading(true);
+    setProjectDataError("");
+    setConversationError("");
+    setEligibleMembersError("");
+    setConversations([]);
+    setSelectedConversationId("");
+    Promise.all([
+      loadTeamsProjectMembers(activeProjectId),
+      loadTeamsConversations(activeProjectId),
+    ]).then(([membershipData, projectConversations]) => {
+      if (!alive) return;
+      if (projectMembersRequest.current === projectRequestId) {
+        setProjectMembers(membershipData.members);
+        setConversations(projectConversations);
+        const routeConversation = projectConversations.find((conversation) => conversation.id === routeConversationId);
+        setSelectedConversationId(routeConversation?.id || projectConversations[0]?.id || "");
+      }
+      if (eligibleMembersRequest.current === eligibleRequestId) {
+        setEligibleMembers(membershipData.eligibleMembers);
+        setEligibleMembersError("");
+      }
+    }).catch((error) => {
+      if (!alive) return;
+      if (projectMembersRequest.current === projectRequestId) {
+        setProjectDataError(error.message);
+        setConversationError(error.message);
+      }
+      if (eligibleMembersRequest.current === eligibleRequestId) setEligibleMembersError(error.message);
+    }).finally(() => {
+      if (alive) {
+        if (projectMembersRequest.current === projectRequestId) {
+          setProjectMembersLoading(false);
+          setConversationLoading(false);
+        }
+        if (eligibleMembersRequest.current === eligibleRequestId) setEligibleMembersLoading(false);
+      }
+    });
+    return () => {
+      alive = false;
+      if (projectMembersRequest.current === projectRequestId) projectMembersRequest.current += 1;
+      if (eligibleMembersRequest.current === eligibleRequestId) eligibleMembersRequest.current += 1;
+    };
+  }, [activeProjectId, routeConversationId, loadTeamsProjectMembers, loadTeamsConversations]);
+
+  useEffect(() => {
+    if (!selectedConversationId) {
+      setMessages([]);
+      setMessagesLoading(false);
+      setMessagesError("");
+      return undefined;
+    }
+    let alive = true;
+    setMessages([]);
+    setMessagesLoading(true);
+    setMessagesError("");
+    loadTeamsMessages(selectedConversationId)
+      .then((rows) => { if (alive) setMessages(rows); })
+      .catch((error) => { if (alive) setMessagesError(error.message); })
+      .finally(() => { if (alive) setMessagesLoading(false); });
+    return () => { alive = false; };
+  }, [selectedConversationId, loadTeamsMessages]);
+
+  async function handleCreateProject(name) {
+    return createTeamsProject(name);
+  }
+
+  async function handleRenameProject(projectId, name) {
+    return renameTeamsProject(projectId, name);
+  }
+
+  async function handleDeleteProject(projectId) {
+    const wasSelected = activeProjectId === projectId;
+    await deleteTeamsProject(projectId);
+    if (wasSelected) {
+      setSelectedProjectId("");
+      setProjectMembers([]);
+      setEligibleMembers([]);
+      setEligibleMembersError("");
+      setConversations([]);
+      setSelectedConversationId("");
+      setMessages([]);
+      setMessagesError("");
+    }
+  }
+
+  async function refreshProjectMembership(projectId) {
+    const projectRequestId = ++projectMembersRequest.current;
+    const eligibleRequestId = ++eligibleMembersRequest.current;
+    setProjectMembersLoading(true);
+    setEligibleMembersLoading(true);
+    setProjectDataError("");
+    setEligibleMembersError("");
+    try {
+      const membershipData = await loadTeamsProjectMembers(projectId);
+      if (projectMembersRequest.current === projectRequestId) setProjectMembers(membershipData.members);
+      if (eligibleMembersRequest.current === eligibleRequestId) {
+        setEligibleMembers(membershipData.eligibleMembers);
+        setEligibleMembersError("");
+      }
+    } catch (error) {
+      if (projectMembersRequest.current === projectRequestId) setProjectDataError(error.message);
+      if (eligibleMembersRequest.current === eligibleRequestId) setEligibleMembersError(error.message);
+    } finally {
+      if (projectMembersRequest.current === projectRequestId) setProjectMembersLoading(false);
+      if (eligibleMembersRequest.current === eligibleRequestId) setEligibleMembersLoading(false);
+    }
+  }
+
+  async function handleSelectConversation(conversationId) {
+    if (conversationId === selectedConversationId) return;
+    setSelectedConversationId(conversationId);
+    if (!activeProjectId) return;
+    const requestId = ++eligibleMembersRequest.current;
+    setEligibleMembersLoading(true);
+    setEligibleMembersError("");
+    try {
+      const members = await loadTeamsEligibleMembers(activeProjectId);
+      if (eligibleMembersRequest.current === requestId) setEligibleMembers(members);
+    } catch (error) {
+      if (eligibleMembersRequest.current === requestId) setEligibleMembersError(error.message);
+    } finally {
+      if (eligibleMembersRequest.current === requestId) setEligibleMembersLoading(false);
+    }
+  }
+
+  async function handleAddProjectMember(profileId) {
+    const projectId = activeProjectId;
+    await addTeamsProjectMember(projectId, profileId);
+    await refreshProjectMembership(projectId);
+    refreshTeamsProjects().catch((error) => setProjectDataError(`Member added, but project counts could not be refreshed: ${error.message}`));
+  }
+
+  async function handleRemoveProjectMember(profileId) {
+    const projectId = activeProjectId;
+    await removeTeamsProjectMember(projectId, profileId);
+    await refreshProjectMembership(projectId);
+    refreshTeamsProjects().catch((error) => setProjectDataError(`Member removed, but project counts could not be refreshed: ${error.message}`));
+  }
+
+  async function handleCreateConversation(title, purpose) {
+    const conversation = await createTeamsConversation(activeProjectId, title, purpose);
+    setConversations((current) => [conversation, ...current.filter((item) => item.id !== conversation.id)]);
+    try {
+      const refreshed = await loadTeamsConversations(activeProjectId);
+      setConversations(refreshed);
+    } catch (error) {
+      setConversationError(`Conversation created, but the list could not be refreshed: ${error.message}`);
+    }
+    return conversation;
+  }
+
+  async function handleRenameConversation(discussionId, title, purpose) {
+    const renamed = await renameTeamsConversation(discussionId, title, purpose);
+    setConversations((current) => current.map((conversation) => conversation.id === discussionId
+      ? { ...conversation, title: renamed.title, purpose: renamed.purpose }
+      : conversation));
+    return renamed;
+  }
+
+  async function handleDeleteConversation(discussionId) {
+    await deleteTeamsConversation(discussionId);
+    setConversations((current) => current.filter((conversation) => conversation.id !== discussionId));
+    setSelectedConversationId((current) => current === discussionId ? "" : current);
+    setMessages([]);
+    setMessagesError("");
+    try {
+      setConversations(await loadTeamsConversations(activeProjectId));
+    } catch (error) {
+      setConversationError(`Conversation deleted, but the list could not be refreshed: ${error.message}`);
+    }
+  }
+
+  async function handleAddConversationMember(profileId) {
+    await addTeamsConversationMember(selectedConversation.id, profileId);
+    setConversations((current) => current.map((conversation) => conversation.id === selectedConversation.id
+      ? { ...conversation, memberIds: [...new Set([...conversation.memberIds, profileId])] }
+      : conversation));
+    try {
+      setConversations(await loadTeamsConversations(activeProjectId));
+    } catch (error) {
+      setConversationError(`Member added, but the conversation list could not be refreshed: ${error.message}`);
+    }
+  }
+
+  async function handleRemoveConversationMember(profileId) {
+    await removeTeamsConversationMember(selectedConversation.id, profileId);
+    setConversations((current) => current.map((conversation) => conversation.id === selectedConversation.id
+      ? { ...conversation, memberIds: conversation.memberIds.filter((id) => id !== profileId) }
+      : conversation));
+    try {
+      setConversations(await loadTeamsConversations(activeProjectId));
+    } catch (error) {
+      setConversationError(`Member removed, but the conversation list could not be refreshed: ${error.message}`);
+    }
+  }
+
+  async function handleSendMessage(text) {
+    const created = await sendTeamsMessage(selectedConversation.id, text);
+    setMessages((current) => [...current.filter((item) => item.id !== created.id), created]);
+    try {
+      setMessages(await loadTeamsMessages(selectedConversation.id));
+      setMessagesError("");
+    } catch (error) {
+      setMessagesError(`Message sent, but messages could not be refreshed: ${error.message}`);
+    }
+    return created;
+  }
+
+  const canSend = Boolean(selectedConversation && (user?.role === "admin" || selectedConversation.memberIds.includes(user?.id)));
+  return <div className="page page--teams">
+    <PageHeader title="Teams" description="Project-based conversations for internal employees and admins." />
+    {teamsError && <div className="teams-page-error" role="alert">{teamsError}</div>}
+    <div className="teams-project-layout">
+      <TeamsProjectPanel
+        projects={teamsProjects}
+        selectedProjectId={activeProjectId}
+        onSelectProject={setSelectedProjectId}
+        loading={teamsLoading}
+        error={projectDataError}
+        isAdmin={user?.role === "admin"}
+        canCreateProject={!demoMode}
+        employees={eligibleEmployees.filter((employee) => employee.role === "employee" && employee.is_active === true)}
+        employeesLoading={eligibleEmployeesLoading}
+        members={projectMembers}
+        membersLoading={projectMembersLoading}
+        onCreateProject={handleCreateProject}
+        onRenameProject={handleRenameProject}
+        onDeleteProject={handleDeleteProject}
+        onAddMember={handleAddProjectMember}
+        onRemoveMember={handleRemoveProjectMember}
+      />
+      <TeamsConversationPanel
+        project={selectedProject}
+        conversations={conversations}
+        selectedConversationId={selectedConversationId}
+        onSelectConversation={handleSelectConversation}
+        loading={conversationLoading}
+        error={conversationError}
+        user={user}
+        eligibleMembers={eligibleMembers}
+        eligibleMembersLoading={eligibleMembersLoading}
+        eligibleMembersError={eligibleMembersError}
+        onCreateConversation={handleCreateConversation}
+        onAddMember={handleAddConversationMember}
+        onRemoveMember={handleRemoveConversationMember}
+      />
+      <TeamsMessagePanel
+        conversation={selectedConversation}
+        messages={messages}
+        loading={messagesLoading}
+        error={messagesError}
+        canSend={canSend}
+        isAdmin={user?.role === "admin"}
+        onSend={handleSendMessage}
+        onRenameConversation={handleRenameConversation}
+        onDeleteConversation={handleDeleteConversation}
+      />
+    </div>
+  </div>;
 }
 
 export function InternalNotifications() {

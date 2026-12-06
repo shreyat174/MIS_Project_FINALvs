@@ -2,19 +2,43 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import { supabase } from "../lib/supabase";
 import {
   advanceOrderShipment,
+  addTeamsConversationMember as addTeamsConversationMemberInRepository,
+  addTeamsProjectMember as addTeamsProjectMemberInRepository,
   approveOrderRequest,
   convertOrderRequest,
+  createTeamsConversation as createTeamsConversationInRepository,
+  createTeamsProject as createTeamsProjectInRepository,
   createOrderShipment,
+  insertDiscussionMessage,
+  insertFollowup,
   insertMISDealer,
+  insertMeeting,
+  insertWarrantyTicket,
   loadDirectory,
+  loadFollowups,
+  loadMISUsers,
+  loadMeetings,
   loadNotifications,
   loadOrders,
+  loadTeamsConversations,
+  loadTeamsEligibleMembers,
+  loadTeamsMessages,
+  loadTeamsProjectMembers,
+  loadTeamsProjects,
+  loadWarrantyTickets,
   markNotificationsRead,
+  reviewWarrantyTicket,
   submitOrderRequest,
   updateNotificationRead,
+  updateFollowupStatus as updateFollowupStatusInRepository,
+  deleteTeamsConversation as deleteTeamsConversationInRepository,
+  deleteTeamsProject as deleteTeamsProjectInRepository,
+  removeTeamsConversationMember as removeTeamsConversationMemberInRepository,
+  removeTeamsProjectMember as removeTeamsProjectMemberInRepository,
+  renameTeamsConversation as renameTeamsConversationInRepository,
+  renameTeamsProject as renameTeamsProjectInRepository,
 } from "../lib/misRepository";
 import {
-  discussions as initialDiscussions,
   initialFollowups,
   initialOrders,
   initialTickets,
@@ -34,6 +58,10 @@ const accounts = {
   "ops@mis.demo": { id: "u2", name: "Maya Rao", role: "employee", email: "ops@mis.demo" },
   "admin@mis.demo": { id: "u3", name: "Anika Verma", role: "admin", email: "admin@mis.demo" },
 };
+
+const demoEmployeeProfiles = Object.values(accounts)
+  .filter((account) => account.role === "employee")
+  .map((account) => ({ id: account.id, full_name: account.name, role: account.role, is_active: true }));
 
 const workspaceKey = "mis-demo-workspace-v2";
 const demoMode = import.meta.env.VITE_MIS_DEMO_MODE === "true";
@@ -72,8 +100,11 @@ function clientSafeOrder(order) {
 }
 
 function clientSafeTicket(ticket) {
-  const { internalUpdates, decisionHistory, ...safeTicket } = ticket;
-  return safeTicket;
+  const { internalUpdates, decisionHistory, warrantyUpdates, ...safeTicket } = ticket;
+  return {
+    ...safeTicket,
+    warrantyUpdates: warrantyUpdates?.filter((update) => update.visibility === "client"),
+  };
 }
 
 export function AppProvider({ children }) {
@@ -84,8 +115,12 @@ export function AppProvider({ children }) {
   const [orders, setOrders] = useState(demoMode ? restored.orders || initialOrders : []);
   const [tickets, setTickets] = useState(demoMode ? restored.tickets || initialTickets : []);
   const [followups, setFollowups] = useState(demoMode ? restored.followups || initialFollowups : []);
+  const [eligibleEmployees, setEligibleEmployees] = useState(demoMode ? demoEmployeeProfiles : []);
+  const [eligibleEmployeesLoading, setEligibleEmployeesLoading] = useState(false);
   const [meetings, setMeetings] = useState(demoMode ? restored.meetings || initialMeetings : []);
-  const [discussions, setDiscussions] = useState(demoMode ? restored.discussions || initialDiscussions : []);
+  const [teamsProjects, setTeamsProjects] = useState([]);
+  const [teamsLoading, setTeamsLoading] = useState(false);
+  const [teamsError, setTeamsError] = useState("");
   const [allNotifications, setAllNotifications] = useState(demoMode ? restored.notifications || seedNotifications : []);
   const [catalogProducts, setCatalogProducts] = useState(demoMode ? demoProducts : []);
   const [dealerRecords, setDealerRecords] = useState(demoMode ? demoDealers : []);
@@ -160,8 +195,9 @@ export function AppProvider({ children }) {
       setOrders([]);
       setTickets([]);
       setFollowups([]);
+      setEligibleEmployees([]);
+      setEligibleEmployeesLoading(false);
       setMeetings([]);
-      setDiscussions([]);
       setAllNotifications([]);
       return;
     }
@@ -169,6 +205,11 @@ export function AppProvider({ children }) {
     setCatalogProducts([]);
     setDealerRecords([]);
     setOrders([]);
+    setTickets([]);
+    setFollowups([]);
+    setEligibleEmployees([]);
+    setEligibleEmployeesLoading(user.role === "admin");
+    setMeetings([]);
     setAllNotifications([]);
     loadDirectory()
       .then((directory) => {
@@ -186,12 +227,80 @@ export function AppProvider({ children }) {
         console.error("Live order data could not be loaded:", error);
         if (alive) notify(error.message);
       });
+    loadWarrantyTickets()
+      .then((records) => { if (alive) setTickets(records); })
+      .catch((error) => {
+        console.error("Live warranty data could not be loaded:", error);
+        if (alive) notify(error.message);
+      });
+    loadMeetings()
+      .then((records) => { if (alive) setMeetings(records); })
+      .catch((error) => {
+        console.error("Live meeting data could not be loaded:", error);
+        if (alive) notify(error.message);
+      });
+    loadFollowups()
+      .then((records) => { if (alive) setFollowups(records); })
+      .catch((error) => {
+        console.error("Live follow-up data could not be loaded:", error);
+        if (alive) notify(error.message);
+      });
+    if (user.role === "employee") {
+      setEligibleEmployees([{
+        id: user.id,
+        full_name: user.name,
+        role: user.role,
+        is_active: true,
+      }]);
+    } else if (user.role === "admin") {
+      loadMISUsers()
+        .then((profiles) => {
+          if (alive) {
+            setEligibleEmployees(profiles.filter((profile) => profile.role === "employee" && profile.is_active === true));
+          }
+        })
+        .catch((error) => {
+          console.error("Eligible employee profiles could not be loaded:", error);
+          if (alive) notify(error.message);
+        })
+        .finally(() => {
+          if (alive) setEligibleEmployeesLoading(false);
+        });
+    } else {
+      setEligibleEmployeesLoading(false);
+    }
     loadNotifications()
       .then((rows) => { if (alive) setAllNotifications(rows); })
       .catch((error) => {
         console.error("Live notifications could not be loaded:", error);
         if (alive) notify(error.message);
       });
+    return () => { alive = false; };
+  }, [user?.id, user?.role]);
+
+  useEffect(() => {
+    let alive = true;
+    setTeamsProjects([]);
+    setTeamsLoading(false);
+    if (demoMode) {
+      setTeamsError(user && ["employee", "admin"].includes(user.role)
+        ? "Project Teams requires a live Supabase account. Demo accounts do not have database access."
+        : "");
+      return () => { alive = false; };
+    }
+    if (!user || !["employee", "admin"].includes(user.role)) {
+      setTeamsError("");
+      return () => { alive = false; };
+    }
+    setTeamsError("");
+    setTeamsLoading(true);
+    loadTeamsProjects()
+      .then((projects) => { if (alive) setTeamsProjects(projects); })
+      .catch((error) => {
+        console.error("Live Teams projects could not be loaded:", error);
+        if (alive) setTeamsError(error.message);
+      })
+      .finally(() => { if (alive) setTeamsLoading(false); });
     return () => { alive = false; };
   }, [user?.id, user?.role]);
 
@@ -203,10 +312,9 @@ export function AppProvider({ children }) {
       tickets,
       followups,
       meetings,
-      discussions,
       notifications: allNotifications,
     }));
-  }, [enquiry, orders, tickets, followups, meetings, discussions, allNotifications]);
+  }, [enquiry, orders, tickets, followups, meetings, allNotifications]);
 
   async function login(email, password) {
     if (demoMode) {
@@ -248,6 +356,123 @@ export function AppProvider({ children }) {
     window.setTimeout(() => setToast(""), 2800);
   }
 
+  const ensureTeamsAvailable = useCallback(() => {
+    if (demoMode) {
+      throw new Error("Project Teams requires a live Supabase account. Demo accounts do not have database access.");
+    }
+    if (!user || !["employee", "admin"].includes(user.role)) {
+      throw new Error("An authenticated internal account is required to use Project Teams.");
+    }
+  }, [user?.id, user?.role]);
+
+  const refreshTeamsProjects = useCallback(async () => {
+    ensureTeamsAvailable();
+    try {
+      const projects = await loadTeamsProjects();
+      setTeamsProjects(projects);
+      setTeamsError("");
+      return projects;
+    } catch (error) {
+      setTeamsError(error.message);
+      throw error;
+    }
+  }, [ensureTeamsAvailable]);
+
+  const loadTeamsProjectMembersAction = useCallback((projectId) => {
+    ensureTeamsAvailable();
+    return loadTeamsProjectMembers(projectId);
+  }, [ensureTeamsAvailable]);
+
+  const loadTeamsEligibleMembersAction = useCallback((projectId) => {
+    ensureTeamsAvailable();
+    return loadTeamsEligibleMembers(projectId);
+  }, [ensureTeamsAvailable]);
+
+  const loadTeamsConversationsAction = useCallback((projectId) => {
+    ensureTeamsAvailable();
+    return loadTeamsConversations(projectId);
+  }, [ensureTeamsAvailable]);
+
+  const loadTeamsMessagesAction = useCallback((discussionId) => {
+    ensureTeamsAvailable();
+    return loadTeamsMessages(discussionId);
+  }, [ensureTeamsAvailable]);
+
+  const createTeamsProjectAction = useCallback(async (name) => {
+    ensureTeamsAvailable();
+    const project = await createTeamsProjectInRepository(name);
+    setTeamsProjects((current) => current.some((item) => item.id === project.id)
+      ? current
+      : [...current, project].sort((first, second) => first.name.localeCompare(second.name)));
+    try {
+      await refreshTeamsProjects();
+    } catch (error) {
+      console.error("Teams project was created but the project list could not be refreshed:", error);
+    }
+    return project;
+  }, [ensureTeamsAvailable, refreshTeamsProjects]);
+
+  const renameTeamsProjectAction = useCallback(async (projectId, name) => {
+    ensureTeamsAvailable();
+    const project = await renameTeamsProjectInRepository(projectId, name);
+    setTeamsProjects((current) => current.map((item) => item.id === project.id
+      ? { ...item, ...project, memberIds: item.memberIds }
+      : item));
+    return project;
+  }, [ensureTeamsAvailable]);
+
+  const deleteTeamsProjectAction = useCallback(async (projectId) => {
+    ensureTeamsAvailable();
+    await deleteTeamsProjectInRepository(projectId);
+    setTeamsProjects((current) => current.filter((project) => project.id !== projectId));
+    try {
+      await refreshTeamsProjects();
+    } catch (error) {
+      console.error("Teams project was deleted but the project list could not be refreshed:", error);
+    }
+  }, [ensureTeamsAvailable, refreshTeamsProjects]);
+
+  const addTeamsProjectMemberAction = useCallback(async (projectId, profileId) => {
+    ensureTeamsAvailable();
+    await addTeamsProjectMemberInRepository(projectId, profileId);
+    setTeamsProjects((current) => current.map((project) => project.id === projectId
+      ? { ...project, memberIds: [...new Set([...project.memberIds, profileId])] }
+      : project));
+  }, [ensureTeamsAvailable]);
+
+  const removeTeamsProjectMemberAction = useCallback(async (projectId, profileId) => {
+    ensureTeamsAvailable();
+    await removeTeamsProjectMemberInRepository(projectId, profileId);
+    setTeamsProjects((current) => current.map((project) => project.id === projectId
+      ? { ...project, memberIds: project.memberIds.filter((id) => id !== profileId) }
+      : project));
+  }, [ensureTeamsAvailable]);
+
+  const createTeamsConversationAction = useCallback((projectId, title, purpose) => {
+    ensureTeamsAvailable();
+    return createTeamsConversationInRepository(projectId, title, purpose);
+  }, [ensureTeamsAvailable]);
+
+  const renameTeamsConversationAction = useCallback((discussionId, title, purpose) => {
+    ensureTeamsAvailable();
+    return renameTeamsConversationInRepository(discussionId, title, purpose);
+  }, [ensureTeamsAvailable]);
+
+  const deleteTeamsConversationAction = useCallback((discussionId) => {
+    ensureTeamsAvailable();
+    return deleteTeamsConversationInRepository(discussionId);
+  }, [ensureTeamsAvailable]);
+
+  const addTeamsConversationMemberAction = useCallback((discussionId, profileId) => {
+    ensureTeamsAvailable();
+    return addTeamsConversationMemberInRepository(discussionId, profileId);
+  }, [ensureTeamsAvailable]);
+
+  const removeTeamsConversationMemberAction = useCallback((discussionId, profileId) => {
+    ensureTeamsAvailable();
+    return removeTeamsConversationMemberInRepository(discussionId, profileId);
+  }, [ensureTeamsAvailable]);
+
   async function refreshNotifications() {
     try {
       setAllNotifications(await loadNotifications());
@@ -263,6 +488,95 @@ export function AppProvider({ children }) {
     setDealerRecords(directory.dealers);
     return directory;
   }, [demoMode, catalogProducts, dealerRecords]);
+
+  async function updateFollowupStatus(id, status) {
+    if (demoMode) {
+      setFollowups((current) => current.map((item) => item.id === id ? { ...item, status } : item));
+      notify(status === "Completed" ? "Follow-up marked complete." : "Follow-up status updated.");
+      return;
+    }
+
+    const updated = await updateFollowupStatusInRepository(id, status);
+    let refreshError;
+    const applyUpdatedFollowup = (current) => current.some((item) => item.id === updated.id)
+      ? current.map((item) => item.id === updated.id ? updated : item)
+      : [...current, updated];
+    try {
+      const refreshed = await loadFollowups();
+      if (refreshed.some((item) => item.id === updated.id)) {
+        setFollowups(refreshed);
+      } else {
+        refreshError = new Error("The updated follow-up was not returned by the follow-up list.");
+        setFollowups(applyUpdatedFollowup);
+      }
+    } catch (error) {
+      console.error("Follow-up was updated but the list could not be refreshed:", error);
+      refreshError = error;
+      setFollowups(applyUpdatedFollowup);
+    }
+    notify(refreshError
+      ? `Follow-up status was saved, but the list could not be refreshed: ${refreshError.message}`
+      : status === "Completed" ? "Follow-up marked complete." : "Follow-up status updated.");
+    return updated;
+  }
+
+  async function createFollowup(values) {
+    if (!["employee", "admin"].includes(user?.role)) {
+      throw new Error("Only internal users can create follow-ups.");
+    }
+    const title = typeof values.title === "string" ? values.title.trim() : "";
+    const dealerId = typeof values.dealerId === "string" ? values.dealerId.trim() : "";
+    const dueDate = typeof values.dueDate === "string" ? values.dueDate.trim() : "";
+    if (!title || !dealerId || !dueDate) {
+      throw new Error("Title, dealer, assigned employee, and due date are required.");
+    }
+    if (!dealerRecords.some((dealer) => dealer.id === dealerId)) {
+      throw new Error("Select an existing dealer.");
+    }
+
+    const ownerId = user.role === "employee" ? user.id : values.ownerId;
+    const owner = user.role === "employee"
+      ? { id: user.id, full_name: user.name, role: "employee", is_active: true }
+      : eligibleEmployees.find((employee) => employee.id === ownerId);
+    if (!owner || owner.is_active !== true || owner.role !== "employee") {
+      throw new Error("Choose an active employee to assign this follow-up.");
+    }
+    const ownerName = owner.full_name;
+    const followupValues = { title, dealerId, ownerId, ownerName, dueDate };
+
+    if (demoMode) {
+      const created = {
+        id: crypto.randomUUID(),
+        ...followupValues,
+        owner: ownerName,
+        status: "Open",
+      };
+      setFollowups((current) => [created, ...current]);
+      notify("Follow-up created.");
+      return created;
+    }
+
+    const created = await insertFollowup(followupValues);
+    let refreshError;
+    const applyCreatedFollowup = (current) => [created, ...current.filter((item) => item.id !== created.id)];
+    try {
+      const refreshed = await loadFollowups();
+      if (refreshed.some((item) => item.id === created.id)) {
+        setFollowups(refreshed);
+      } else {
+        refreshError = new Error("The new follow-up was not returned by the follow-up list.");
+        setFollowups(applyCreatedFollowup);
+      }
+    } catch (error) {
+      console.error("Follow-up was created but the list could not be refreshed:", error);
+      refreshError = error;
+      setFollowups(applyCreatedFollowup);
+    }
+    notify(refreshError
+      ? `Follow-up was created, but the list could not be refreshed: ${refreshError.message}`
+      : "Follow-up created.");
+    return created;
+  }
 
   async function addDealer(values) {
     if (user?.role !== "admin") throw new Error("Only an administrator can create a dealer record.");
@@ -531,9 +845,30 @@ export function AppProvider({ children }) {
     notify(`${shipment.code} moved to ${nextStatus}.`);
   }
 
-  function createTicket(values) {
-    if (!demoMode) throw new Error("Warranty case submission is not connected to Supabase yet. The demo workflow remains available in demo mode.");
+  async function createTicket(values) {
     if (user?.role !== "client" || !user.dealerId) throw new Error("Only a signed-in dealer can submit a warranty ticket.");
+    if (!demoMode) {
+      const created = await insertWarrantyTicket(values);
+      let refreshError;
+      try {
+        const refreshed = await loadWarrantyTickets();
+        const ticket = refreshed.find((item) => item.id === created.id);
+        if (ticket) {
+          setTickets(refreshed);
+        } else {
+          refreshError = new Error("The new ticket was not returned by the warranty list.");
+          setTickets((current) => [created, ...current.filter((item) => item.id !== created.id)]);
+        }
+      } catch (error) {
+        console.error("Warranty ticket was submitted but the list could not be refreshed:", error);
+        refreshError = error;
+        setTickets((current) => [created, ...current.filter((item) => item.id !== created.id)]);
+      }
+      notify(refreshError
+        ? `Ticket ${created.code} was submitted, but the warranty list could not be refreshed: ${refreshError.message}`
+        : `${created.code} submitted successfully.`);
+      return created;
+    }
     const product = catalogProducts.find((item) => item.id === values.productId);
     const relatedOrder = values.orderId ? orders.find((item) => item.id === values.orderId && item.dealerId === user.dealerId && item.recordType === "Confirmed order") : null;
     if (!product || !values.category || values.description.trim().length < 12) throw new Error("Valid product, category, and issue details are required.");
@@ -556,9 +891,32 @@ export function AppProvider({ children }) {
     return ticket;
   }
 
-  function decideWarranty(ticketId, decision, reason) {
-    if (!demoMode) throw new Error("Warranty review is not connected to Supabase yet. The demo workflow remains available in demo mode.");
+  async function decideWarranty(ticketId, decision, reason) {
     if (!["employee", "admin"].includes(user?.role)) throw new Error("Only internal users can decide warranty eligibility.");
+    if (!demoMode) {
+      const ticket = tickets.find((item) => item.id === ticketId);
+      if (!ticket) throw new Error("Warranty ticket not found.");
+      const reviewed = await reviewWarrantyTicket(ticketId, decision, reason);
+      let refreshError;
+      try {
+        const refreshed = await loadWarrantyTickets();
+        const refreshedTicket = refreshed.find((item) => item.id === ticketId);
+        if (refreshedTicket) {
+          setTickets(refreshed);
+        } else {
+          refreshError = new Error("The reviewed ticket was not returned by the warranty list.");
+          setTickets((current) => current.map((item) => item.id === ticketId ? reviewed : item));
+        }
+      } catch (error) {
+        console.error("Warranty review was saved but the list could not be refreshed:", error);
+        refreshError = error;
+        setTickets((current) => current.map((item) => item.id === ticketId ? reviewed : item));
+      }
+      notify(refreshError
+        ? `The warranty review was saved, but the warranty list could not be refreshed: ${refreshError.message}`
+        : "Warranty decision recorded.");
+      return reviewed;
+    }
     if (!["Eligible", "Not eligible", "More information required"].includes(decision) || reason.trim().length < 12) throw new Error("A valid decision and reason are required.");
     const ticket = tickets.find((item) => item.id === ticketId);
     if (!ticket) throw new Error("Warranty ticket not found.");
@@ -586,8 +944,28 @@ export function AppProvider({ children }) {
     notify("Warranty decision recorded with authenticated demo identity and timestamp.");
   }
 
-  function createMeeting(values) {
-    if (!demoMode) throw new Error("Meeting records are not connected to Supabase yet. The demo workflow remains available in demo mode.");
+  async function createMeeting(values) {
+    if (!demoMode) {
+      const created = await insertMeeting(values);
+      let refreshError;
+      try {
+        const refreshed = await loadMeetings();
+        if (refreshed.some((item) => item.id === created.id)) {
+          setMeetings(refreshed);
+        } else {
+          refreshError = new Error("The new meeting was not returned by the meeting list.");
+          setMeetings((current) => [created, ...current.filter((item) => item.id !== created.id)]);
+        }
+      } catch (error) {
+        console.error("Meeting was recorded but the list could not be refreshed:", error);
+        refreshError = error;
+        setMeetings((current) => [created, ...current.filter((item) => item.id !== created.id)]);
+      }
+      notify(refreshError
+        ? `The meeting was recorded, but the meeting list could not be refreshed: ${refreshError.message}`
+        : "Meeting recorded.");
+      return created;
+    }
     if (!["employee", "admin"].includes(user?.role)) throw new Error("Only internal users can record meetings.");
     if (!values.dealerId || !values.date || !values.summary.trim() || !values.attendees.trim()) throw new Error("Dealer, date, attendees, and summary are required.");
     const meeting = { id: crypto.randomUUID(), ...values, date: values.date.slice(0, 10), summary: values.summary.trim(), attendees: values.attendees.trim(), next: values.next.trim(), createdBy: user.id };
@@ -596,16 +974,10 @@ export function AppProvider({ children }) {
     return meeting;
   }
 
-  function sendDiscussionMessage(discussionId, text) {
-    if (!demoMode) {
-      notify("Internal discussions are not connected to Supabase yet.");
-      return;
-    }
-    if (!["employee", "admin"].includes(user?.role)) throw new Error("Only internal users can post messages.");
-    if (!text.trim()) return;
-    const message = { id: crypto.randomUUID(), authorId: user.id, author: user.name, time: timestamp(), text: text.trim() };
-    setDiscussions((current) => current.map((discussion) => discussion.id === discussionId ? { ...discussion, messages: [...discussion.messages, message] } : discussion));
-  }
+  const sendTeamsMessage = useCallback((discussionId, text) => {
+    ensureTeamsAvailable();
+    return insertDiscussionMessage(discussionId, text);
+  }, [ensureTeamsAvailable]);
 
   function createNotification(notification) {
     setAllNotifications((current) => [{
@@ -657,11 +1029,18 @@ export function AppProvider({ children }) {
     : item.audience === "internal");
 
   const value = useMemo(() => ({
-    user, authReady, demoMode, products: catalogProducts, dealers: dealerRecords, enquiry, orders: visibleOrders, tickets: visibleTickets, followups, meetings, discussions, notifications, toast,
+    user, authReady, demoMode, products: catalogProducts, dealers: dealerRecords, eligibleEmployees, eligibleEmployeesLoading, enquiry, orders: visibleOrders, tickets: visibleTickets, followups, meetings, teamsProjects, teamsLoading, teamsError, notifications, toast,
     login, logout, addToEnquiry, setEnquiry, submitRequest, approveCommercialTerms, convertRequestToOrder,
-    addShipment, advanceShipment, createTicket, decideWarranty, createMeeting, sendDiscussionMessage, setFollowups,
+    addShipment, advanceShipment, createTicket, decideWarranty, createMeeting, updateFollowupStatus, createFollowup,
+    refreshTeamsProjects, loadTeamsProjectMembers: loadTeamsProjectMembersAction, loadTeamsEligibleMembers: loadTeamsEligibleMembersAction,
+    loadTeamsConversations: loadTeamsConversationsAction, loadTeamsMessages: loadTeamsMessagesAction,
+    createTeamsProject: createTeamsProjectAction, renameTeamsProject: renameTeamsProjectAction, deleteTeamsProject: deleteTeamsProjectAction,
+    addTeamsProjectMember: addTeamsProjectMemberAction, removeTeamsProjectMember: removeTeamsProjectMemberAction,
+    createTeamsConversation: createTeamsConversationAction, renameTeamsConversation: renameTeamsConversationAction, deleteTeamsConversation: deleteTeamsConversationAction,
+    addTeamsConversationMember: addTeamsConversationMemberAction,
+    removeTeamsConversationMember: removeTeamsConversationMemberAction, sendTeamsMessage,
     setNotificationRead, markAllNotificationsRead, resetDemoWorkspace, notify, refreshDirectory, addDealer,
-  }), [user, authReady, demoMode, catalogProducts, dealerRecords, enquiry, visibleOrders, visibleTickets, followups, meetings, discussions, notifications, toast, refreshDirectory]);
+  }), [user, authReady, demoMode, catalogProducts, dealerRecords, eligibleEmployees, eligibleEmployeesLoading, enquiry, visibleOrders, visibleTickets, followups, meetings, teamsProjects, teamsLoading, teamsError, notifications, toast, refreshDirectory, refreshTeamsProjects, loadTeamsProjectMembersAction, loadTeamsEligibleMembersAction, loadTeamsConversationsAction, loadTeamsMessagesAction, createTeamsProjectAction, renameTeamsProjectAction, deleteTeamsProjectAction, addTeamsProjectMemberAction, removeTeamsProjectMemberAction, createTeamsConversationAction, renameTeamsConversationAction, deleteTeamsConversationAction, addTeamsConversationMemberAction, removeTeamsConversationMemberAction, sendTeamsMessage]);
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
